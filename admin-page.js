@@ -63,7 +63,13 @@ $('pinbox').addEventListener('submit',async(e)=>{e.preventDefault();PIN=$('pin')
 
 // ---------- hồ sơ sự kiện ----------
 const modeName=(id)=>(CAT.modes.find((m)=>m.id===id)||{}).name||id;
-const photoModes=()=>CAT.modes.filter((m)=>m.kind==='photo');
+const photoModes=()=>CAT.modes.filter((m)=>m.kind==='photo'&&!m.mergeInto);   // kiểu đã gộp (Chia Đôi → Ngọt Ngào) không hiện riêng
+// Sự kiện cũ có chọn kiểu đã gộp → chuyển sang kiểu đích, gộp danh sách khung + khung mặc định.
+function foldMerged(e){const to=(id)=>(CAT.modes.find((m)=>m.id===id)||{}).mergeInto||id;
+  e.frames=e.frames||{};e.defaultFrame=e.defaultFrame||{};
+  Object.keys(e.frames).forEach((id)=>{const t=to(id);if(t===id)return;const cur=e.frames[t]||[];e.frames[t]=cur.concat((e.frames[id]||[]).filter((x)=>!cur.includes(x)));delete e.frames[id];});
+  Object.keys(e.defaultFrame).forEach((id)=>{const t=to(id);if(t===id)return;if(!e.defaultFrame[t])e.defaultFrame[t]=e.defaultFrame[id];delete e.defaultFrame[id];});
+  e.modes=[...new Set((e.modes||[]).map(to))];return e;}
 const framesOf=(mode)=>CAT.frames.filter((f)=>f.mode===mode);
 const frameById=(id)=>CAT.frames.find((f)=>f.id===id);
 function slug(s){return String(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/đ/gi,'d').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40)||'su-kien';}
@@ -103,8 +109,8 @@ function renderEvents(){
 function readTop(){ if(!$('ev_on'))return; S.eventMode={enabled:$('ev_on').checked,activeEventId:$('ev_active').value}; }
 function newEv(){readTop();const t=clone(CAT.template||{});t.id=uniqueId('su-kien-moi');t.name='Sự kiện mới';t.home.title='Sự kiện mới';t.gallery.folder='young-booth/events/'+t.id;
   EDIT={idx:-1,isNew:true,ev:t};render();}
-function editEv(i){readTop();EDIT={idx:i,isNew:false,ev:clone(S.events[i])};DEL=null;render();}
-function dupEv(i){readTop();const e=clone(S.events[i]);e.id=uniqueId(e.id+'-ban-sao');e.name=e.name+' (bản sao)';e.gallery=Object.assign({},e.gallery,{folder:'young-booth/events/'+e.id});e.createdAt='';
+function editEv(i){readTop();EDIT={idx:i,isNew:false,ev:foldMerged(clone(S.events[i]))};DEL=null;render();}
+function dupEv(i){readTop();const e=foldMerged(clone(S.events[i]));e.id=uniqueId(e.id+'-ban-sao');e.name=e.name+' (bản sao)';e.gallery=Object.assign({},e.gallery,{folder:'young-booth/events/'+e.id});e.createdAt='';
   EDIT={idx:-1,isNew:true,ev:e};render();}
 function askDel(i){readTop();DEL=i;render();}
 function delEv(i){S.events.splice(i,1);DEL=null;EDIT=null;render();$('msg').textContent='Đã xoá khỏi danh sách — bấm 💾 Lưu để ghi lại.';}

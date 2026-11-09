@@ -127,11 +127,15 @@ function externalEventFrames() {
 ipcMain.handle('booth:eventFrames', async () => externalEventFrames());
 
 // Danh sách mọi khung (thường + sự kiện) cho webadmin.
+// Khung của kiểu đã gộp (mode.mergeInto, vd Chia Đôi) được liệt kê dưới kiểu đích (Ngọt Ngào).
 function frameCatalog() {
   const out = [];
+  const modeOf = (id) => (CFG.modes || []).find((m) => m.id === id) || {};
+  const dupName = (f, mode) => { const t = modeOf(modeOf(mode).mergeInto); return Array.isArray(t.frames) && t.frames.some((x) => x.name === f.name); };
   const add = (f, mode, lib) => out.push({
-    id: f.id, mode, name: f.name, lib, hidden: !!f.hidden, holiday: f.holiday || '',
-    photos: Number(f.photos) || ((CFG.modes || []).find((m) => m.id === mode) || {}).select || 1,
+    id: f.id, mode: modeOf(mode).mergeInto || mode, name: dupName(f, mode) ? f.name + ' · Cắt đôi' : f.name,
+    lib: lib === 'default' && modeOf(mode).mergeInto ? 'normal' : lib, hidden: !!f.hidden, holiday: f.holiday || '',
+    photos: Number(f.photos) || modeOf(mode).select || 1,
     thumb: f.thumb || f.overlay || '',
     texts: (f.texts || []).map((t) => ({ id: t.id, label: t.label || t.id, value: t.value || '' })),
   });
@@ -310,7 +314,7 @@ app.whenReady().then(async () => {
     merge: settingsStore.deepMerge,
     eventTemplate: settingsStore.EVENT_TEMPLATE,
     frames: frameCatalog,
-    modes: () => (CFG.modes || []).map((m) => ({ id: m.id, name: m.name, kind: m.kind })),
+    modes: () => (CFG.modes || []).map((m) => ({ id: m.id, name: m.name, kind: m.kind, mergeInto: m.mergeInto || '' })),
     framesDir: 'C:\\YoungBooth-Frames',
   });
 

@@ -1,5 +1,5 @@
 ﻿==========================================================
-   YOUNGBOOTH 0.2.9 — HƯỚNG DẪN CÀI TRÊN MÁY MỚI
+   YOUNGBOOTH 0.2.10 — HƯỚNG DẪN CÀI TRÊN MÁY MỚI
 ==========================================================
 
 Yêu cầu: Windows 10/11 64-bit · máy ảnh Canon (cáp USB) · máy in DNP DS-RX1 (cáp USB, nếu in).
@@ -24,7 +24,7 @@ MÁY CÀI TRẮNG: KHÔNG cần cài thêm gì (không cần Node.js, .NET, Visu
   4. Làm tiếp 3 việc ở mục "SAU KHI CÀI" bên dưới.
 
 Bộ cài gồm:
-  YoungBooth Setup 0.2.9.exe   ← app (có thể chạy tay nếu không dùng CAI-DAT.bat)
+  YoungBooth Setup 0.2.10.exe  ← app (có thể chạy tay nếu không dùng CAI-DAT.bat)
   YoungBooth-Frames\           ← toàn bộ khung ảnh (luồng thường + luồng sự kiện), logo
   Du-lieu-cai-dat\             ← booth-settings.json: sự kiện, giá, thanh toán, PIN
   May-in-DNP\                  ← driver DNP DS-RX1 + setup-dnp.ps1 (thiết lập hàng in)
@@ -50,10 +50,18 @@ SAU KHI CÀI (bắt buộc, ~3 phút)
 [ ] 3. IN THỬ 1 tấm Khoảnh Khắc (4×6) và 1 tấm Nhật Ký (dải) để kiểm tra chiều in + màu.
 
 ----------------------------------------------------------
+MỚI TRONG 0.2.10
+----------------------------------------------------------
+- KHUNG CƯỚI "NƠ CHERRY" (khung sự kiện, 1 ảnh lớn, tờ ngang; nơ + cherry đỏ rượu vang trên giấy kem):
+    Webadmin → Luồng sự kiện → kiểu chụp Khoảnh Khắc → thêm khung "Cưới Nơ Cherry – 1 ảnh" → làm mặc định.
+    Chữ trên khung, nhóm "Khung Cưới Nơ Cherry": Ngày (trống = hôm nay), tên bên trái tim, tên bên phải tim.
+    Logo Young Booth (góc dưới-trái) + QR (góc dưới-phải) app tự in. Cần file khung: YoungBooth-Frames\events\no-cherry\.
+
+----------------------------------------------------------
 MỚI TRONG 0.2.9
 ----------------------------------------------------------
 - MỌI KHUNG LÀ TỜ NGANG 6×4, ẢNH NGANG (đúng tỉ lệ máy ảnh, không bị cắt mất 2 bên người đứng ngoài):
-  Khoảnh Khắc, Ngọt Ngào, Chia Đôi, Dịu Dàng + khung sự kiện. Nhật Ký (dải 2×6) giữ nguyên như cũ.
+  Khoảnh Khắc, Ngọt Ngào (gồm cả khung Chia Đôi cũ), Dịu Dàng + khung sự kiện. Nhật Ký (dải 2×6) giữ nguyên như cũ.
   Sự kiện / cài đặt đã chọn khung cũ vẫn tự chuyển sang khung mới tương ứng.
 - KHUNG CƯỚI "HOA TRẮNG – RÈM KEM" (khung sự kiện, 2 ảnh, tờ DỌC — ngoại lệ duy nhất ngoài Nhật Ký):
     Webadmin → Luồng sự kiện → kiểu chụp Ngọt Ngào → thêm khung "Cưới Hoa Trắng – 2 ảnh dọc" → làm mặc định.

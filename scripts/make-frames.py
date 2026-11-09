@@ -7,7 +7,8 @@
 #        thêm --out <thư mục> để xuất ra chỗ khác (vd xem thử trước khi ghi vào C:\YoungBooth-Frames)
 #        py scripts/make-frames.py sets          → 17 bộ khung mới cho nút "Chọn khung" (scripts/frame_sets.py) + *-thumb.png
 #        py scripts/make-frames.py set03 set07   → theo bộ;  py scripts/make-frames.py C-night-sky → theo id khung
-#        py scripts/make-frames.py config        → ghi lại khai báo các khung mới (FRAME_SETS) trong renderer/config.js
+#        py scripts/make-frames.py std           → BẢN IN CHUẨN (scripts/print_std.py): PNG hoạ tiết + thumb mọi khung vào ...\std
+#        py scripts/make-frames.py config        → ghi lại khai báo khung (PRINT_STD + FRAME_SETS) trong renderer/config.js
 import math, os, shutil, sys, datetime
 from PIL import Image, ImageDraw, ImageFont
 OUT = 'C:/YoungBooth-Frames/'
@@ -585,8 +586,15 @@ if __name__ == '__main__':
         i = args.index('--out'); OUT = args[i + 1].rstrip('/\\') + '/'; del args[i:i + 2]
         os.makedirs(OUT, exist_ok=True)
     names = [a.lower() for a in args] or ['a', 'b', 'c', 'd', 'f']  # mặc định giữ như cũ (A–F)
-    want_cfg = 'config' in names           # sinh lại khối khai báo khung mới trong renderer/config.js
-    names = [n for n in names if n != 'config']
+    want_cfg = 'config' in names           # sinh lại khối khai báo khung trong renderer/config.js (bản in chuẩn)
+    want_std = 'std' in names              # bản in chuẩn: PNG hoạ tiết + thumb vào C:\YoungBooth-Frames\std (print_std.py)
+    names = [n for n in names if n not in ('config', 'std')]
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    if want_std:
+        import print_std
+        print('Bản in chuẩn → %s%s' % (OUT, print_std.OUT_SUB))
+        print('ok: %d khung' % print_std.build(OUT.rstrip('/\\'), asset_dir='C:/YoungBooth-Frames/assets'))
+        if not names and not want_cfg: sys.exit(0)
     old = [n for n in names if n in MAKERS]
     new = [n for n in names if n not in MAKERS]
     sets = None
@@ -595,11 +603,11 @@ if __name__ == '__main__':
         import frame_sets
         sets = frame_sets.select(new)
         if not sets: sys.exit('Không có khung nào khớp: ' + ' '.join(new) + '  (vd: sets, set01…set17, C-night-sky)')
-    if want_cfg:
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        import frame_sets
-        n = frame_sets.emit_config(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'renderer', 'config.js'))
-        print('config.js: đã ghi khối FRAME_SETS (%d khung)' % n)
+    if want_cfg:   # từ 04/11/2026 config.js khai báo khung theo BẢN IN CHUẨN (print_std.py), không còn toạ độ riêng từng khung
+        import print_std
+        n = print_std.emit_config(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'renderer', 'config.js'),
+                                  OUT.rstrip('/\\'))
+        print('config.js: đã ghi khối PRINT_STD + FRAME_SETS (%d khung, bản in chuẩn)' % n)
         if not names: sys.exit(0)
     backup_all()  # backup TOÀN BỘ PNG cũ trước khi ghi đè
     for n in old: MAKERS[n]()

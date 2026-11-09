@@ -430,8 +430,9 @@ def text_box(fonts, t, s, x, y):
 
 
 def keepouts(f, fonts):
-    """Vùng không rải hoạ tiết: ô QR (cả nền trắng), chữ động (theo bề rộng tối đa), chữ thương hiệu."""
-    k = []
+    """Vùng không rải hoạ tiết: ô QR (cả nền trắng), chữ động (theo bề rộng tối đa), chữ thương hiệu,
+    vùng khai báo thêm f['keep'] (vd dải logo · chữ · QR của bản in chuẩn)."""
+    k = [tuple(b) for b in f.get('keep', [])]
     q = f['qr']
     if q:
         tile = q['size'] * 1.2
@@ -1102,7 +1103,7 @@ def frame_js(f):
         if f.get(k) is not None: o[k] = f[k]
     o['overlay'] = f"file:///C:/YoungBooth-Frames/{f.get('file', f['id'])}.png"
     o['thumb'] = f"file:///C:/YoungBooth-Frames/{f.get('file', f['id'])}-thumb.png"
-    o['background'] = f['background']; o['logo'] = None; o['showBrand'] = False
+    o['background'] = f['background']; o['logo'] = f.get('logo'); o['showBrand'] = False   # logo: logo.png do app vẽ (vd khung Nơ Cherry)
     o['canvas'] = dict(w=W, h=H)
     for k in ('paper', 'noRotate', 'cut2inch'):
         if f.get(k) is not None: o[k] = f[k]
@@ -1141,8 +1142,10 @@ def emit_config(path):
         modes = sorted({f['mode'] for f in FR if f.get('textGroup') == g}, key='ACDBF'.index)
         if all(f.get('lib') == 'event' for f in FR if f.get('textGroup') == g):   # nhóm chỉ dùng cho khung sự kiện
             out.append(f"  {_js(g)}: {_js(name + ' (khung sự kiện)')},"); continue
-        names = {'A': 'Khoảnh Khắc', 'B': 'Ngọt Ngào', 'C': 'Nhật Ký', 'D': 'Chia Đôi', 'F': 'Dịu Dàng'}
-        out.append(f"  {_js(g)}: {_js(name + ' (' + ' · '.join(names[x] for x in modes) + ')')},")
+        # Chia Đôi (D) đã gộp vào Ngọt Ngào (mergeInto: 'B') → khung D hiện dưới tên Ngọt Ngào.
+        names = {'A': 'Khoảnh Khắc', 'B': 'Ngọt Ngào', 'C': 'Nhật Ký', 'D': 'Ngọt Ngào', 'F': 'Dịu Dàng'}
+        labels = list(dict.fromkeys(names[x] for x in modes))
+        out.append(f"  {_js(g)}: {_js(name + ' (' + ' · '.join(labels) + ')')},")
     out.append('};')
     out.append(END)
     src = open(path, encoding='utf-8').read()
@@ -1262,6 +1265,19 @@ add(id='EV-B-ht-d2', mode='B', name='Cưới Hoa Trắng – 2 ảnh dọc', tex
            T('ht', 'name2', x=676, y=1580, size=58, fit=300, color=HT_INK, ff=HT_SERIF, weight='600', ls=2, align='left'),
            T('ht', 'thanks', x=618, y=1648, size=32, fit=640, color='#5d6b5f', ff=HT_SERIF, weight='500', italic=True)],
     qr=qr(120, (1012, 1482)), **EV)
+
+# ---------------- BỘ 8 — Cưới Nơ Cherry (NC), khung #20 (SPEC-KHUNG-20-CUOI-NO-CHERRY.md)
+# Tờ ngang 1800×1200, 1 ảnh lớn bo góc; nơ 4 góc + cherry + "all for love" (chữ cong, cố định trong PNG) màu đỏ rượu vang.
+# PNG vẽ bằng scripts/make-frame-no-cherry.js (external → build() bỏ qua). SLOT / QR / TEXTS trong script PHẢI khớp dưới đây.
+GROUPS['nc'] = ('Khung Cưới Nơ Cherry', [('date', 'Ngày (trống = hôm nay)', '04.07.2026'),
+                                        ('name1', 'Tên bên trái tim', 'Kim Ngân'), ('name2', 'Tên bên phải tim', 'Khắc Bình')])
+NC_INK = '#7A1E22'
+add(id='EV-A-nc-n1', mode='A', name='Cưới Nơ Cherry – 1 ảnh', textGroup='nc', file='events/no-cherry/nc-n1', background='#F8F2E7',
+    photos=1, external=True, slots=[S(43, 60, 1714, 978, 54)],
+    texts=[T('nc', 'date', x=900, y=35, size=26, fit=150, color=NC_INK, ff=HT_SERIF, weight='600', ls=3),
+           T('nc', 'name1', x=861, y=1175, size=50, fit=215, color=NC_INK, ff=HT_SERIF, weight='600', align='right'),
+           T('nc', 'name2', x=939, y=1175, size=50, fit=215, color=NC_INK, ff=HT_SERIF, weight='600', align='left')],
+    logo=dict(src='file:///C:/YoungBooth-Frames/logo.png', x=50, y=1076, h=84), qr=qr(100, (1576, 1058)), **EV)
 
 
 # ---------------- cách vẽ các bộ mới
@@ -1845,6 +1861,8 @@ def tr_shape_mask(W, H, s, kind):
             d.polygon([(x + w * i / n, y + a * math.sin(math.pi * i / n) ** 2) for i in range(n + 1)] + [(x + w, y + h), (x, y + h)], fill=255)
         r = Image.new('L', m.size, 0); ImageDraw.Draw(r).rounded_rectangle([x, y, x + w, y + h], radius=min(w, h) * .13, fill=255)
         m = Image.fromarray(np.minimum(np.asarray(m), np.asarray(r)))
+    elif kind == 'rect':                        # bản in chuẩn: ô chữ nhật 3:2, không cắt góc ảnh
+        d.rectangle([x, y, x + w - 1, y + h - 1], fill=255)
     else:
         d.rounded_rectangle([x, y, x + w, y + h], radius=min(w, h) * .12, fill=255)
     return m.resize((W, H), Image.LANCZOS)

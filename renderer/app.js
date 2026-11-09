@@ -466,7 +466,7 @@ async function buildModeThumbs() {
     state.beauty = false; state.filter = CFG.filters[0];
     state.qrUrl = ((CFG.galleryQR && CFG.galleryQR.galleryBase) || '') + '#/';
     for (const m of CFG.modes) {
-      if (!(m.slots && m.canvas)) continue;
+      if (!(m.slots && m.canvas) || m.mergeInto) continue;
       state.mode = m;
       const n = m.select || m.captureCount || 1;
       state.rawFrames = Array.from({ length: n }, (_, i) => placeholderFrame(900, 1100, i));
@@ -1189,8 +1189,41 @@ function modeFrames(m, includeHidden) {
     const same = all.filter((f) => framePhotos(CFG.modes.find((x) => x.id === m.id) || m, f) === n);
     return same.length ? same : all;
   }
-  const list = Array.isArray(m && m.frames) ? m.frames : [];
+  const list = ownAndMergedFrames(m);
   return includeHidden ? list : list.filter((f, i) => i === 0 || !isFrameHidden(f));
+}
+// Khung của kiểu chụp + khung của các kiểu gộp vào nó (mode.mergeInto, vd Chia Đôi → Ngọt Ngào).
+// Khung gộp được "đóng gói" kèm giá trị gốc của kiểu nguồn (overlay, canvas, slots, chữ…) để áp lên kiểu đích
+// vẫn ra đúng thiết kế cũ; chữ vẫn theo nhóm của kiểu nguồn (textGroup mặc định = id kiểu nguồn).
+const _mergedFrame = new WeakMap();
+function ownAndMergedFrames(m) {
+  const own = Array.isArray(m && m.frames) ? m.frames : [];
+  if (!m || m.kind !== 'photo') return own;
+  const n = m.select || m.captureCount || 1;
+  const extra = [];
+  CFG.modes.forEach((src) => {
+    if (src.mergeInto !== m.id || !Array.isArray(src.frames)) return;
+    src.frames.forEach((f) => {
+      if (framePhotos(src, f) === n) extra.push(mergedFrame(src, f));   // chỉ khung cùng số ảnh
+    });
+  });
+  return extra.length ? own.concat(extra) : own;
+}
+// Trùng tên với khung của kiểu đích (vd 2 bản "Save The Date – Trắng") → thêm "· Cắt đôi" cho dễ phân biệt.
+function mergedName(src, f) {
+  const t = CFG.modes.find((x) => x.id === src.mergeInto);
+  const dup = t && Array.isArray(t.frames) && t.frames.some((x) => x.name === f.name);
+  return dup ? f.name + ' · Cắt đôi' : f.name;
+}
+function mergedFrame(src, f) {
+  let mf = _mergedFrame.get(f);
+  if (!mf) {
+    mf = { textGroup: src.id };
+    FRAME_OVERRIDES.forEach((k) => { if (src[k] !== undefined) mf[k] = src[k]; });
+    mf = Object.assign(mf, f, { overlay: f.overlay || src.overlay, name: mergedName(src, f) });
+    _mergedFrame.set(f, mf);
+  }
+  return mf;
 }
 // Khung mặc định: frames[0], hoặc khung sự kiện đang bật có defaultForEvent.
 function defaultFrame(m) {
@@ -1202,7 +1235,7 @@ function defaultFrame(m) {
   return vis.find((f, i) => i > 0 && f.defaultForEvent) || vis[0] || null;
 }
 function currentFrame(m = state.mode) {
-  const list = state.flow ? modeFrames(m) : (Array.isArray(m && m.frames) ? m.frames : []);
+  const list = state.flow ? modeFrames(m) : ownAndMergedFrames(m);
   return list.find((f) => f.id === state.frameId) || defaultFrame(m);
 }
 // Mode đã áp 1 khung (không sửa object gốc trong config). Giữ nguyên m.id.
@@ -1211,7 +1244,17 @@ function applyFrame(m, fr) {
   const out = Object.assign({}, m, { overlay: fr.overlay || m.overlay, frameId: fr.id, frameName: fr.name });
   FRAME_OVERRIDES.forEach((k) => { if (fr[k] !== undefined) out[k] = fr[k]; });
   if (fr.textColor && out.texts) out.texts = out.texts.map((t) => Object.assign({}, t, { color: fr.textColor }));
+  if (fr.std) Object.assign(out, stdOverrides(fr));
   return out;
+}
+// Bản in chuẩn (CFG.printStd, YoungBooth_UI_Redesign_Spec.md mục 6): ô ảnh + dải dưới theo KIỂU BẢN IN của khung
+// (A/B/C/F), khung chỉ góp màu nền, màu chữ, PNG hoạ tiết. Logo · chữ · QR do drawStdBand vẽ.
+function stdOverrides(fr) {
+  const L = CFG.printStd.layouts[fr.std];
+  const portrait = L.canvas.h > L.canvas.w;
+  return { std: fr.std, ink: fr.ink, canvas: L.canvas, slots: L.slots, overlay: fr.overlay || null,
+    logo: null, qr: false, showBrand: false, cut2inch: undefined, stripCut: fr.std === 'C',
+    paper: portrait ? '4x6' : '6x4', noRotate: !portrait };
 }
 function effectiveMode(m = state.mode) { return m ? applyFrame(m, currentFrame(m)) : m; }
 
@@ -1230,11 +1273,42 @@ function getFrameById(id) {
   return f || null;
 }
 // Khung của sự kiện cho 1 kiểu chụp; không có khung hợp lệ → khung mặc định của kiểu đó (không bao giờ kẹt).
+// Khung của kiểu gộp (vd Chia Đôi trong Ngọt Ngào) cũng hợp lệ — đóng gói kèm giá trị của kiểu nguồn.
 function eventFramesFor(ev, m) {
   const ids = (ev.frames && ev.frames[m.id]) || [];
   const own = Array.isArray(m.frames) ? m.frames : [];
-  const list = ids.map(getFrameById).filter((f) => f && (own.includes(f) || f.mode === m.id));
+  const srcs = CFG.modes.filter((s) => s.mergeInto === m.id);
+  const list = [];
+  ids.map(getFrameById).forEach((f) => {
+    if (!f) return;
+    if (own.includes(f) || f.mode === m.id) { list.push(f); return; }
+    const src = srcs.find((s) => (Array.isArray(s.frames) && s.frames.includes(f)) || f.mode === s.id);
+    if (src) list.push(mergedFrame(src, f));
+  });
   return list.length ? list : own.slice(0, 1);
+}
+// Sự kiện cũ có chọn kiểu đã gộp (vd Chia Đôi) → chuyển sang kiểu đích (Ngọt Ngào), gộp danh sách khung
+// + khung mặc định. Trả về bản sao (không sửa cài đặt gốc).
+function foldMergedModes(ev) {
+  const to = (id) => (CFG.modes.find((m) => m.id === id) || {}).mergeInto || id;
+  const keys = (ev.modes || []).concat(Object.keys(ev.frames || {}), Object.keys(ev.defaultFrame || {}));
+  if (!keys.some((id) => to(id) !== id)) return ev;
+  const frames = Object.assign({}, ev.frames), def = Object.assign({}, ev.defaultFrame);
+  Object.keys(frames).forEach((id) => {
+    const t = to(id);
+    if (t === id) return;
+    const cur = frames[t] || [];
+    frames[t] = cur.concat((frames[id] || []).filter((x) => !cur.includes(x)));
+    delete frames[id];
+  });
+  Object.keys(def).forEach((id) => {
+    const t = to(id);
+    if (t === id) return;
+    if (!def[t]) def[t] = def[id];
+    delete def[id];
+  });
+  const modes = [...new Set((ev.modes || []).map(to))];
+  return Object.assign({}, ev, { modes, frames, defaultFrame: def });
 }
 function inSchedule(ev, now = Date.now()) {
   const sc = ev.schedule || {};
@@ -1245,8 +1319,9 @@ function inSchedule(ev, now = Date.now()) {
 function activeEvent(settings = state.settings) {
   const em = settings && settings.eventMode;
   if (!em || !em.enabled) return null;
-  const ev = (settings.events || []).find((e) => e && e.id === em.activeEventId);
+  let ev = (settings.events || []).find((e) => e && e.id === em.activeEventId);
   if (!ev || !inSchedule(ev)) return null;
+  ev = foldMergedModes(ev);
   const modes = (ev.modes || []).map((id) => CFG.modes.find((m) => m.id === id))
     .filter((m) => m && (m.kind === 'photo' || ev.allowAnimated !== false));
   if (!modes.length) return null;
@@ -1279,7 +1354,7 @@ function eventMode(m) {
 // Kiểu chụp khách thấy: luồng thường = tất cả; sự kiện = event.modes (+ GIF/Boomerang nếu cho phép).
 function flowModes() {
   const ev = state.flow;
-  if (!ev) return CFG.modes;
+  if (!ev) return CFG.modes.filter((m) => !m.mergeInto);   // kiểu đã gộp (Chia Đôi) không hiện thẻ riêng
   const list = ev._modes.map(eventMode);
   if (ev.allowAnimated !== false) CFG.modes.forEach((m) => { if (m.kind !== 'photo' && !list.some((x) => x.id === m.id)) list.push(m); });
   return list;
@@ -1395,7 +1470,8 @@ const _fontLoads = new Map();
 function ensureFrameFonts() {
   const specs = new Set(['400 48px "YB Script"', '400 32px "YB Serif"', '600 32px "YB Serif"', '700 32px "YB Serif"',
     '700 48px "Dancing Script"', '400 48px "Great Vibes"', '700 32px "Oswald"', '800 32px "Baloo 2"',
-    '700 32px "Noto Serif"', '800 32px "Be Vietnam Pro"', 'italic 800 32px "Be Vietnam Pro"']);
+    '700 32px "Noto Serif"', '800 32px "Be Vietnam Pro"', 'italic 800 32px "Be Vietnam Pro"',
+    '600 32px "Be Vietnam Pro"']);   // dải chữ bản in chuẩn: YB Serif 600 (dòng chính) + Be Vietnam Pro 600 (dòng phụ)
   const addTexts = (texts) => (texts || []).forEach((t) => {
     if (t && t.ff) specs.add((t.italic ? 'italic ' : '') + (t.weight || '400') + ' 32px ' + t.ff);
   });
@@ -1578,6 +1654,7 @@ async function composeTemplate(m) {
     try { const img = await loadImage(m.overlay); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); }
     catch (e) { console.warn(e.message); }
   }
+  if (m.std) { await drawStdBand(ctx, m); return canvas; }   // bản in chuẩn: logo · chữ · QR ở dải dưới
   // Logo (ảnh màu) ở góc, nếu khung có khai báo.
   if (m.logo && m.logo.src) {
     try {
@@ -1596,6 +1673,86 @@ async function composeTemplate(m) {
   await drawGalleryQR(ctx, canvas, m); // QR tĩnh góc ảnh → gallery
   if (m.showBrand) drawBrand(ctx, canvas.width / 2, canvas.height - 120, true);
   return canvas;
+}
+
+// ---- Bản in chuẩn: viền dải Nhật Ký + dải dưới (logo thật trái · 2 dòng chữ giữa · QR phải) ----
+// Toạ độ lấy sẵn từ CFG.printStd.layouts (sinh bởi scripts/print_std.py, cùng nguồn với PNG hoạ tiết + thumb).
+async function drawStdBand(ctx, m) {
+  const P = CFG.printStd, L = P.layouts[m.std];
+  if (!L) return;
+  const ink = m.ink || '#3b2d4f';
+  (L.strips || []).forEach((s) => {
+    const b = s.border;
+    ctx.save(); ctx.strokeStyle = ink; ctx.lineWidth = b;
+    roundRectPath(ctx, s.x + b / 2, s.y + b / 2, s.w - b, s.h - b, 10); ctx.stroke(); ctx.restore();
+  });
+  let logo = null;
+  try { logo = await loadImage(P.logo); } catch (_e) { console.warn('[bản in] thiếu logo', P.logo); }
+  let qr = null;
+  const q = CFG.galleryQR || {};
+  const url = state.qrUrl || ((q.galleryBase || '') + '#/');
+  if (q.enabled !== false && url) {
+    const data = await makeQRCached(url);
+    if (data) { try { qr = await loadImage(data); } catch (_e) {} }
+  }
+  const { title, sub } = stdBandLines(m);
+  for (const b of L.bands) {
+    if (logo) {
+      const h = b.logo.h, w = h * ((logo.naturalWidth / logo.naturalHeight) || P.logoAR);
+      ctx.drawImage(logo, b.logo.x, b.logo.y, w, h);
+    }
+    if (qr) {
+      const t = b.qr.size + 2 * b.qr.pad;
+      ctx.save(); ctx.fillStyle = '#ffffff'; roundRectPath(ctx, b.qr.x, b.qr.y, t, t, 8); ctx.fill();
+      ctx.drawImage(qr, b.qr.x + b.qr.pad, b.qr.y + b.qr.pad, b.qr.size, b.qr.size); ctx.restore();
+    }
+    drawBandText(ctx, b.text, title, sub, ink);
+  }
+}
+// Dòng chính / dòng phụ ghép từ chữ của nhóm (texts[].role). conn = ký tự nối, chỉ in khi có chữ ở cả 2 bên;
+// sep = ký tự ghép với ô trước (mặc định: dòng chính ' ', dòng phụ ' · '). Dòng chính trống hết → tên khung.
+function stdBandLines(m) {
+  const group = m.textGroup || 'chung';
+  const join = (role, dsep) => {
+    const vals = (m.texts || []).filter((t) => t.role === role)
+      .map((t) => ({ t, v: String(frameTextValue(group, t) || '').trim() }));
+    let out = '';
+    vals.forEach(({ t, v }, i) => {
+      if (!v) return;
+      if (t.conn && !(vals.slice(0, i).some((x) => x.v) && vals.slice(i + 1).some((x) => x.v))) return;
+      out += (out ? (t.sep != null ? t.sep : dsep) : '') + v;
+    });
+    return out;
+  };
+  return { title: join('title', ' ') || m.frameName || '', sub: join('sub', ' · ') };
+}
+// 2 dòng căn giữa trong t (cx, cy, w); dài quá thì thu nhỏ tới 55%, vẫn dài thì cắt và thêm "…".
+function drawBandText(ctx, t, title, sub, ink) {
+  const P = CFG.printStd;
+  const fit = (str, weight, size, ff, ls) => {
+    const width = (s, px) => { ctx.font = `${weight} ${px}px ${ff}`; ctx.letterSpacing = ls + 'px'; return ctx.measureText(s).width; };
+    let px = size;
+    const min = Math.round(size * 0.55);
+    while (px > min && width(str, px) > t.w) px -= 2;
+    if (width(str, px) > t.w) {
+      let s = str;
+      while (s.length > 1 && width(s.trimEnd() + '…', px) > t.w) s = s.slice(0, -1);
+      str = s.trimEnd() + '…';
+    }
+    width(str, px);   // để lại font + giãn chữ đúng cho fillText
+    return { px, str };
+  };
+  ctx.save();
+  ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  const T = title ? fit(title, 600, t.title, P.titleFont, 0) : null;
+  const S = sub ? fit(sub, 600, t.sub, P.subFont, 2) : null;
+  const tpx = T ? T.px : 0, spx = S ? S.px : 0;
+  const block = tpx + (T && S ? P.lineGap : 0) + spx;
+  let y = t.cy - block / 2;
+  const font = (px, ff, ls) => { ctx.font = `600 ${px}px ${ff}`; ctx.letterSpacing = ls + 'px'; };
+  if (T) { font(tpx, P.titleFont, 0); ctx.fillText(T.str, t.cx, y + tpx * 0.78); y += tpx + P.lineGap; }
+  if (S) { font(spx, P.subFont, 2); ctx.fillText(S.str, t.cx, y + spx * 0.8); }
+  ctx.restore();
 }
 
 // Vẽ QR ở 1 góc ảnh (động: QR riêng từng lượt state.qrUrl, hoặc tĩnh về gallery).
@@ -2068,6 +2225,11 @@ function saveEventModeFields() {
 // Dựng ô nhập chữ cho mọi khung có `texts` (sửa tên/ngày/lời mời... ngay trong app).
 // Ô nhập chữ trên khung, gom theo NHÓM: mode.texts (nhóm = id kiểu chụp) + frames[].texts (nhóm = textGroup).
 // 1 nhóm hiện 1 lần (khử trùng theo nhóm + id chữ) → admin nhập 1 lần, áp cho cả bộ khung.
+// Tên kiểu chụp hiện cho nhân viên: kiểu đã gộp (Chia Đôi) mang tên kiểu đích (Ngọt Ngào).
+function modeLabel(m) {
+  const t = m && m.mergeInto && CFG.modes.find((x) => x.id === m.mergeInto);
+  return t ? t.name : (m && m.name) || '';
+}
 function frameTextGroups() {
   const groups = new Map();
   const add = (g, label, t, hidden) => {
@@ -2077,11 +2239,12 @@ function frameTextGroups() {
     if (!hidden) G.allHidden = false;
   };
   (CFG.modes || []).forEach((m) => {
-    (m.texts || []).forEach((t) => add(m.id, m.name, t, false));
+    const mLabel = m.mergeInto ? modeLabel(m) + ' · ' + ((m.frames && m.frames[0] && m.frames[0].name) || m.name) : m.name;
+    (m.texts || []).forEach((t) => add(m.id, mLabel, t, false));
     (Array.isArray(m.frames) ? m.frames : []).forEach((f) => {   // GIF/Boomerang dùng frames = số khung hình
       if (!f.texts || !f.texts.length) return;
       const g = f.textGroup || m.id;
-      const label = (CFG.textGroups && CFG.textGroups[g]) || (f.textGroup ? f.name : m.name);
+      const label = (CFG.textGroups && CFG.textGroups[g]) || (f.textGroup ? f.name : mLabel);
       f.texts.forEach((t) => add(g, label, t, isFrameHidden(f)));
     });
   });
@@ -2155,7 +2318,7 @@ function buildFrameGroupFields() {
     const gid = 'fg-' + g.replace(/[^a-zA-Z0-9_-]/g, '_');
     el.innerHTML = `<div class="set-row"><label for="${gid}"><b>${esc(label)}</b> <small>(${list.length} khung)</small></label>` +
       `<input type="checkbox" id="${gid}" data-group="${esc(g)}" ${on[g] ? 'checked' : ''} /></div>` +
-      `<div class="fg-items">${list.map(({ m, f }) => `<label class="fg-item"><input type="checkbox" data-frame="${esc(f.id)}" data-group="${esc(g)}" ${isFrameHidden(f) ? '' : 'checked'} />${esc(m.name)} · ${esc(f.name)}</label>`).join('')}</div>`;
+      `<div class="fg-items">${list.map(({ m, f }) => `<label class="fg-item"><input type="checkbox" data-frame="${esc(f.id)}" data-group="${esc(g)}" ${isFrameHidden(f) ? '' : 'checked'} />${esc(modeLabel(m))} · ${esc(m.mergeInto ? mergedName(m, f) : f.name)}</label>`).join('')}</div>`;
     el.querySelector('#' + gid).addEventListener('change', (e) => {   // bật/tắt cả nhóm 1 lần
       el.querySelectorAll('input[data-frame]').forEach((cb) => { cb.checked = e.target.checked; });
     });

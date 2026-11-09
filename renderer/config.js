@@ -17,398 +17,93 @@ function grid2x2Slots({ top, bottom, side, gap, radius = 0 }) {
   return [[0, 0], [1, 0], [0, 1], [1, 1]].map(([c, r]) => ({ x: side + c * (w + gap), y: top + r * (h + gap), w, h, radius }));
 }
 
-// ==== KHUNG MỚI cho nút "Chọn khung" — TỰ SINH bởi: py scripts/make-frames.py config
-// Toạ độ ô ảnh / chữ / QR khớp file PNG trong C:/YoungBooth-Frames. Muốn sửa: sửa scripts/frame_sets.py rồi chạy lại
-// "py scripts/make-frames.py sets config" (sinh lại PNG + khối này). Thứ tự trong mảng = thứ tự trong bảng "Chọn khung".
+// ==== KHUNG MỚI cho nút "Chọn khung" — TỰ SINH bởi: py scripts/make-frames.py std config
+// BẢN IN CHUẨN (YoungBooth_UI_Redesign_Spec.md mục 6, 11–13): mọi khung chung 1 bố cục — ô ảnh 3:2, dải dưới logo · chữ · QR.
+// Nguồn: scripts/print_std.py (thông số, toạ độ, danh mục khung, nhóm chữ). Sửa ở đó rồi chạy lại, KHÔNG sửa tay khối này.
+const PRINT_STD = { ratio: 1.5, pad: 36, gap: 18, band: 132, logoH: 84, qr: 120, qrPad: 6, title: 48, sub: 26, lineGap: 8, nk: { border: 6, inner: 21, logoH: 72, title: 40, sub: 22 }, logo: 'file:///C:/YoungBooth-Frames/logo.png', logoAR: 3.13, titleFont: '"YB Serif", Georgia, serif', subFont: '"Be Vietnam Pro", Arial, sans-serif', layouts: { A: { canvas: { w: 1800, h: 1200 }, slots: [{ x: 166, y: 36, w: 1467, h: 978 }], bands: [{ logo: { x: 36, y: 1056, h: 84 }, qr: { x: 1632, y: 1032, size: 120, pad: 6 }, text: { cx: 900, cy: 1098, w: 1154, title: 48, sub: 26 }, rect: [36, 1032, 1728, 132] }], strips: [] }, B: { canvas: { w: 1200, h: 1800 }, slots: [{ x: 36, y: 50, w: 1128, h: 752 }, { x: 36, y: 848, w: 1128, h: 752 }], bands: [{ logo: { x: 36, y: 1656, h: 84 }, qr: { x: 1032, y: 1632, size: 120, pad: 6 }, text: { cx: 600, cy: 1698, w: 554, title: 48, sub: 26 }, rect: [36, 1632, 1128, 132] }], strips: [] }, C: { canvas: { w: 1200, h: 1800 }, slots: [{ x: 63, y: 63, w: 501, h: 334 }, { x: 63, y: 418, w: 501, h: 334 }, { x: 63, y: 773, w: 501, h: 334 }, { x: 63, y: 1128, w: 501, h: 334 }, { x: 636, y: 63, w: 501, h: 334 }, { x: 636, y: 418, w: 501, h: 334 }, { x: 636, y: 773, w: 501, h: 334 }, { x: 636, y: 1128, w: 501, h: 334 }], bands: [{ logo: { x: 63, y: 1635, h: 72 }, qr: { x: 432, y: 1605, size: 120, pad: 6 }, text: { cx: 314, cy: 1540, w: 501, title: 40, sub: 22 }, rect: [63, 1483, 501, 254] }, { logo: { x: 636, y: 1635, h: 72 }, qr: { x: 1005, y: 1605, size: 120, pad: 6 }, text: { cx: 886, cy: 1540, w: 501, title: 40, sub: 22 }, rect: [636, 1483, 501, 254] }], strips: [{ x: 36, y: 36, w: 555, h: 1728, border: 6 }, { x: 609, y: 36, w: 555, h: 1728, border: 6 }] }, F: { canvas: { w: 1800, h: 1200 }, slots: [{ x: 104, y: 36, w: 720, h: 480 }, { x: 976, y: 36, w: 720, h: 480 }, { x: 104, y: 534, w: 720, h: 480 }, { x: 976, y: 534, w: 720, h: 480 }], bands: [{ logo: { x: 36, y: 1056, h: 84 }, qr: { x: 1632, y: 1032, size: 120, pad: 6 }, text: { cx: 900, cy: 1098, w: 1154, title: 48, sub: 26 }, rect: [36, 1032, 1728, 132] }], strips: [] } } };
 const FRAME_SETS = {
   A: [
-      { id: 'A-clover-sage', name: 'Cỏ Bốn Lá – Sage', textGroup: 'clover-sage', overlay: 'file:///C:/YoungBooth-Frames/A-clover-sage.png', thumb: 'file:///C:/YoungBooth-Frames/A-clover-sage-thumb.png', background: '#c3d1ba', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1636, y: 1036 }] },
-        slots: [{ x: 85, y: 63, w: 1630, h: 910, radius: 40 }],
-        texts: [
-          { id: 'line1', label: 'Dòng chữ trên', value: 'Yêu Thương', x: 840, y: 1090, size: 64, fit: 620, color: '#ffffff', ff: '"YB Serif", Georgia, serif', weight: '600', align: 'right' },
-          { id: 'sep', label: 'Ký tự nối', value: '+', x: 900, y: 1088, size: 44, color: '#ffffff', ff: '"YB Serif", Georgia, serif', weight: '600' },
-          { id: 'line2', label: 'Dòng chữ dưới', value: 'Hạnh Phúc', x: 960, y: 1090, size: 64, fit: 620, color: '#ffffff', ff: '"YB Serif", Georgia, serif', weight: '600', align: 'left' },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', x: 900, y: 1140, size: 22, color: '#f2f6ef', ff: '"YB Serif", Georgia, serif', weight: '600', ls: 2 },
-        ] },
-      { id: 'A-cosmos', name: 'Cosmos – Tạp Chí', textGroup: 'cosmos', overlay: 'file:///C:/YoungBooth-Frames/A-cosmos.png', thumb: 'file:///C:/YoungBooth-Frames/A-cosmos-thumb.png', background: '#f4f3f1', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1600, y: 1000 }] },
-        slots: [{ x: 48, y: 48, w: 1260, h: 880, radius: 48 }],
-        texts: [
-          { id: 'line1', label: 'Tiêu đề dòng 1', value: 'Khoảnh khắc', x: 1350, y: 170, size: 88, fit: 410, color: '#111111', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'left' },
-          { id: 'line2', label: 'Tiêu đề dòng 2', value: 'có cá tính', x: 1350, y: 268, size: 88, fit: 410, color: '#111111', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'left' },
-          { id: 'tagline', label: 'Chữ trong thanh tìm kiếm', value: 'Tìm khoảnh khắc của bạn', x: 140, y: 1029, size: 32, fit: 700, color: '#8a8a8a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '500', align: 'left' },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', x: 1300, y: 1138, size: 22, color: '#8a8a8a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '600', align: 'right' },
-        ] },
-      { id: 'A-cosmos-hero', name: 'Cosmos – Thả Nổi', textGroup: 'cosmos', overlay: 'file:///C:/YoungBooth-Frames/A-cosmos-hero.png', thumb: 'file:///C:/YoungBooth-Frames/A-cosmos-hero-thumb.png', background: '#f4f3f1', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1600, y: 1000 }] },
-        slots: [{ x: 260, y: 48, w: 1280, h: 780, radius: 56 }],
-        texts: [
-          { id: 'line1', label: 'Tiêu đề dòng 1', value: 'Khoảnh khắc', x: 900, y: 914, size: 70, fit: 1000, color: '#111111', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'center' },
-          { id: 'line2', label: 'Tiêu đề dòng 2', value: 'có cá tính', x: 900, y: 990, size: 70, fit: 1000, color: '#111111', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'center' },
-          { id: 'tagline', label: 'Chữ trong thanh tìm kiếm', value: 'Tìm khoảnh khắc của bạn', x: 650, y: 1085, size: 28, fit: 440, color: '#8a8a8a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '500', align: 'left' },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', x: 230, y: 1062, size: 22, color: '#8a8a8a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '600', align: 'center' },
-        ] },
-      { id: 'A-music-gray', name: 'Music Player – Xám', textGroup: 'music', overlay: 'file:///C:/YoungBooth-Frames/A-music-gray.png', thumb: 'file:///C:/YoungBooth-Frames/A-music-gray-thumb.png', background: '#6a6a6a', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1586, y: 282 }] },
-        slots: [{ x: 70, y: 220, w: 1060, h: 760, radius: 44 }],
-        texts: [
-          { id: 'title', label: 'Tên bài hát', value: 'Khoảnh Khắc', x: 1200, y: 340, size: 50, fit: 360, color: '#ffffff', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '700', align: 'left' },
-          { id: 'artist', label: 'Nghệ sĩ', value: 'Young Booth', x: 1200, y: 398, size: 36, fit: 360, color: '#cdcdcd', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '500', align: 'left' },
-        ] },
-      { id: 'A-music-night', name: 'Music Player – Đêm Tím', textGroup: 'music', overlay: 'file:///C:/YoungBooth-Frames/A-music-night.png', thumb: 'file:///C:/YoungBooth-Frames/A-music-night-thumb.png', background: '#2a2238', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1586, y: 282 }] },
-        slots: [{ x: 70, y: 220, w: 1060, h: 760, radius: 44 }],
-        texts: [
-          { id: 'title', label: 'Tên bài hát', value: 'Khoảnh Khắc', x: 1200, y: 340, size: 50, fit: 360, color: '#ffffff', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '700', align: 'left' },
-          { id: 'artist', label: 'Nghệ sĩ', value: 'Young Booth', x: 1200, y: 398, size: 36, fit: 360, color: '#bcb6c8', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '500', align: 'left' },
-        ] },
-      { id: 'A-polaroid-love', name: 'Polaroid – I Love You', textGroup: 'polaroid-love', overlay: 'file:///C:/YoungBooth-Frames/A-polaroid-love.png', thumb: 'file:///C:/YoungBooth-Frames/A-polaroid-love-thumb.png', background: '#efebe6', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1620, y: 1020 }] },
-        slots: [{ x: 80, y: 80, w: 1640, h: 880 }],
-        texts: [
-          { id: 'caption', label: 'Chữ viết tay dưới ảnh', value: 'i love you <3', x: 900, y: 1120, size: 110, fit: 1100, color: '#161616', ff: '"Patrick Hand", "Baloo 2", cursive', weight: '400', ls: 2 },
-        ] },
-      { id: 'A-tet-truong', name: 'Tết Trường – Đỏ Son', hidden: true, holiday: 'truong', textGroup: 'truong', overlay: 'file:///C:/YoungBooth-Frames/A-tet-truong.png', thumb: 'file:///C:/YoungBooth-Frames/A-tet-truong-thumb.png', background: '#a3192b', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1616, y: 1030 }] },
-        slots: [{ x: 60, y: 150, w: 1240, h: 880 }],
-        texts: [
-          { id: 'school', label: 'Tên trường', value: 'TRƯỜNG THPT YOUNG BOOTH', x: 1430, y: 348, size: 29, fit: 324, color: '#1f4fa3', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'left' },
-          { id: 'khoa', label: 'Khóa', value: 'Khóa 2023 – 2026', x: 1430, y: 377, size: 20, fit: 324, color: '#b3202e', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '600', align: 'left' },
-          { id: 'nam', label: 'Năm', value: '2026', x: 1346, y: 200, size: 110, color: '#f5c443', ff: '"Baloo 2", "Be Vietnam Pro", sans-serif', weight: '800', align: 'left', stroke: '#4a0c14', strokeW: 8, rotate: -6 },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', x: 1346, y: 1160, size: 22, color: '#f7d98a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '600', ls: 3, align: 'left' },
-          { id: 'slogan', label: 'Khẩu hiệu lớn (thay Photo Time)', value: 'THANH XUÂN', x: 1346, y: 560, size: 66, fit: 420, color: '#fcd9c4', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600', ls: 4, align: 'left' },
-        ] },
+      { id: 'A-default', name: 'Gallery Navy', std: 'A', textGroup: 'chung', background: '#1c2541', ink: '#c9a961', thumb: 'file:///C:/YoungBooth-Frames/std/A-default-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'A-clover-sage', name: 'Cỏ Bốn Lá – Sage', std: 'A', textGroup: 'clover-sage', background: '#c3d1ba', ink: '#3f5a36', overlay: 'file:///C:/YoungBooth-Frames/std/A-clover-sage.png', thumb: 'file:///C:/YoungBooth-Frames/std/A-clover-sage-thumb.png', texts: [{ id: 'line1', label: 'Chữ trước dấu nối', value: 'Yêu Thương', role: 'title' }, { id: 'sep', label: 'Ký tự nối', value: '+', role: 'title', conn: true }, { id: 'line2', label: 'Chữ sau dấu nối', value: 'Hạnh Phúc', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'A-cosmos', name: 'Cosmos – Tạp Chí', std: 'A', textGroup: 'cosmos', background: '#f4eefb', ink: '#3b2d4f', thumb: 'file:///C:/YoungBooth-Frames/std/A-cosmos-thumb.png', texts: [{ id: 'line1', label: 'Dòng chính – phần 1', value: 'Khoảnh khắc', role: 'title' }, { id: 'line2', label: 'Dòng chính – phần 2', value: 'có cá tính', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'A-cosmos-hero', name: 'Cosmos – Thả Nổi', std: 'A', textGroup: 'cosmos', background: '#f4f3f1', ink: '#111111', thumb: 'file:///C:/YoungBooth-Frames/std/A-cosmos-hero-thumb.png', texts: [{ id: 'line1', label: 'Dòng chính – phần 1', value: 'Khoảnh khắc', role: 'title' }, { id: 'line2', label: 'Dòng chính – phần 2', value: 'có cá tính', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'A-music-gray', name: 'Music Player – Xám', std: 'A', textGroup: 'music', background: '#6a6a6a', ink: '#ffffff', thumb: 'file:///C:/YoungBooth-Frames/std/A-music-gray-thumb.png', texts: [{ id: 'title', label: 'Tên bài hát', value: 'Khoảnh Khắc', role: 'title' }, { id: 'artist', label: 'Nghệ sĩ', value: 'Young Booth', role: 'sub' }] },
+      { id: 'A-music-night', name: 'Music Player – Đêm Tím', std: 'A', textGroup: 'music', background: '#2a2238', ink: '#e8ddf0', thumb: 'file:///C:/YoungBooth-Frames/std/A-music-night-thumb.png', texts: [{ id: 'title', label: 'Tên bài hát', value: 'Khoảnh Khắc', role: 'title' }, { id: 'artist', label: 'Nghệ sĩ', value: 'Young Booth', role: 'sub' }] },
+      { id: 'A-polaroid-love', name: 'Polaroid – I Love You', std: 'A', textGroup: 'polaroid-love', background: '#ffffff', ink: '#c8557a', thumb: 'file:///C:/YoungBooth-Frames/std/A-polaroid-love-thumb.png', texts: [{ id: 'caption', label: 'Dòng chính', value: 'i love you <3', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'A-tet-truong', name: 'Tết Trường – Đỏ Son', std: 'A', hidden: true, holiday: 'truong', textGroup: 'truong', background: '#a3192b', ink: '#f7d98a', overlay: 'file:///C:/YoungBooth-Frames/std/A-tet-truong.png', thumb: 'file:///C:/YoungBooth-Frames/std/A-tet-truong-thumb.png', texts: [{ id: 'school', label: 'Tên trường', value: 'TRƯỜNG THPT YOUNG BOOTH', role: 'title' }, { id: 'khoa', label: 'Khóa', value: 'Khóa 2023 – 2026', role: 'sub' }, { id: 'slogan', label: 'Khẩu hiệu', value: 'THANH XUÂN', role: 'sub' }] },
   ],
   B: [
-      { id: 'B-std-white', name: 'Save The Date – Trắng', textGroup: 'std-white', overlay: 'file:///C:/YoungBooth-Frames/B-std-white.png', thumb: 'file:///C:/YoungBooth-Frames/B-std-white-thumb.png', background: '#ffffff', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 130, label: false, at: [{ x: 1604, y: 1004 }] },
-        slots: [{ x: 40, y: 40, w: 850, h: 640 }, { x: 910, y: 40, w: 850, h: 640 }],
-        texts: [
-          { id: 'line1', label: 'Dòng chữ 1', value: 'Khoảnh Khắc', x: 870, y: 860, size: 100, fit: 640, color: '#1a1a1a', ff: '"YB Script", "Dancing Script", cursive', align: 'right' },
-          { id: 'line2', label: 'Dòng chữ 2', value: 'Đáng Nhớ', x: 930, y: 860, size: 100, fit: 640, color: '#1a1a1a', ff: '"YB Script", "Dancing Script", cursive', align: 'left' },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', x: 900, y: 950, size: 30, color: '#333333', ff: '"YB Serif", Georgia, serif', weight: '600', ls: 3 },
-          { id: 'tagline', label: 'Dòng dưới ngày', value: 'SAVE THE DATE', x: 900, y: 996, size: 28, color: '#333333', ff: '"YB Serif", Georgia, serif', weight: '600', ls: 5 },
-        ] },
-      { id: 'B-tet-truong', name: 'Tết Trường – Đỏ Son', hidden: true, holiday: 'truong', textGroup: 'truong', overlay: 'file:///C:/YoungBooth-Frames/B-tet-truong.png', thumb: 'file:///C:/YoungBooth-Frames/B-tet-truong-thumb.png', background: '#a3192b', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1616, y: 1030 }] },
-        slots: [{ x: 50, y: 170, w: 830, h: 640 }, { x: 920, y: 170, w: 830, h: 640 }],
-        texts: [
-          { id: 'school', label: 'Tên trường', value: 'TRƯỜNG THPT YOUNG BOOTH', x: 164, y: 935, size: 33, fit: 518, color: '#1f4fa3', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'left' },
-          { id: 'khoa', label: 'Khóa', value: 'Khóa 2023 – 2026', x: 164, y: 968, size: 23, fit: 518, color: '#b3202e', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '600', align: 'left' },
-          { id: 'nam', label: 'Năm', value: '2026', x: 56, y: 122, size: 100, color: '#f5c443', ff: '"Baloo 2", "Be Vietnam Pro", sans-serif', weight: '800', align: 'left', stroke: '#4a0c14', strokeW: 8, rotate: -6 },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', x: 56, y: 1166, size: 22, color: '#f7d98a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '600', ls: 3, align: 'left' },
-          { id: 'slogan', label: 'Khẩu hiệu lớn (thay Photo Time)', value: 'THANH XUÂN', x: 1560, y: 1060, size: 62, fit: 640, color: '#fcd9c4', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600', ls: 4, align: 'right' },
-        ] },
+      { id: 'B-default', name: 'Ngọt Ngào Hồng', std: 'B', textGroup: 'chung', background: '#fbf1ee', ink: '#8c4a5a', thumb: 'file:///C:/YoungBooth-Frames/std/B-default-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'B-scrapbook', name: 'Scrapbook', std: 'B', textGroup: 'chung', background: '#faf6ef', ink: '#333333', thumb: 'file:///C:/YoungBooth-Frames/std/B-scrapbook-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'B-std-white', name: 'Save The Date – Trắng', std: 'B', textGroup: 'std-white', background: '#ffffff', ink: '#5a3a2e', thumb: 'file:///C:/YoungBooth-Frames/std/B-std-white-thumb.png', texts: [{ id: 'line1', label: 'Dòng chính – phần 1', value: 'Khoảnh Khắc', role: 'title' }, { id: 'line2', label: 'Dòng chính – phần 2', value: 'Đáng Nhớ', role: 'title' }, { id: 'tagline', label: 'Dòng phụ', value: 'SAVE THE DATE', role: 'sub' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'B-tet-truong', name: 'Tết Trường – Đỏ Son', std: 'B', hidden: true, holiday: 'truong', textGroup: 'truong', background: '#a3192b', ink: '#f7d98a', overlay: 'file:///C:/YoungBooth-Frames/std/B-tet-truong.png', thumb: 'file:///C:/YoungBooth-Frames/std/B-tet-truong-thumb.png', texts: [{ id: 'school', label: 'Tên trường', value: 'TRƯỜNG THPT YOUNG BOOTH', role: 'title' }, { id: 'khoa', label: 'Khóa', value: 'Khóa 2023 – 2026', role: 'sub' }, { id: 'slogan', label: 'Khẩu hiệu', value: 'THANH XUÂN', role: 'sub' }] },
   ],
   C: [
-      { id: 'C-std-white', name: 'Save The Date – Trắng', textGroup: 'std-white', overlay: 'file:///C:/YoungBooth-Frames/C-std-white.png', thumb: 'file:///C:/YoungBooth-Frames/C-std-white-thumb.png', background: '#ffffff', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 448, y: 1648 }, { x: 1048, y: 1648 }] },
-        slots: [{ x: 40, y: 40, w: 520, h: 328 }, { x: 40, y: 384, w: 520, h: 328 }, { x: 40, y: 728, w: 520, h: 328 }, { x: 40, y: 1072, w: 520, h: 328 }, { x: 640, y: 40, w: 520, h: 328 }, { x: 640, y: 384, w: 520, h: 328 }, { x: 640, y: 728, w: 520, h: 328 }, { x: 640, y: 1072, w: 520, h: 328 }],
-        texts: [
-          { id: 'line1', label: 'Dòng chữ 1', value: 'Khoảnh Khắc', xs: [270, 870], y: 1490, size: 72, fit: 480, color: '#1a1a1a', ff: '"YB Script", "Dancing Script", cursive' },
-          { id: 'line2', label: 'Dòng chữ 2', value: 'Đáng Nhớ', xs: [330, 930], y: 1570, size: 72, fit: 480, color: '#1a1a1a', ff: '"YB Script", "Dancing Script", cursive' },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', xs: [300, 900], y: 1625, size: 24, color: '#333333', ff: '"YB Serif", Georgia, serif', weight: '600', ls: 2 },
-          { id: 'tagline', label: 'Dòng dưới ngày', value: 'SAVE THE DATE', xs: [300, 900], y: 1662, size: 22, color: '#333333', ff: '"YB Serif", Georgia, serif', weight: '600', ls: 4 },
-        ] },
-      { id: 'C-clover-sage', name: 'Cỏ Bốn Lá – Sage', textGroup: 'clover-sage', overlay: 'file:///C:/YoungBooth-Frames/C-clover-sage.png', thumb: 'file:///C:/YoungBooth-Frames/C-clover-sage-thumb.png', background: '#c3d1ba', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 36, y: 1648 }, { x: 636, y: 1648 }] },
-        slots: [{ x: 45, y: 45, w: 510, h: 325, radius: 36 }, { x: 45, y: 394, w: 510, h: 325, radius: 36 }, { x: 45, y: 743, w: 510, h: 325, radius: 36 }, { x: 45, y: 1092, w: 510, h: 325, radius: 36 }, { x: 645, y: 45, w: 510, h: 325, radius: 36 }, { x: 645, y: 394, w: 510, h: 325, radius: 36 }, { x: 645, y: 743, w: 510, h: 325, radius: 36 }, { x: 645, y: 1092, w: 510, h: 325, radius: 36 }],
-        texts: [
-          { id: 'line1', label: 'Dòng chữ trên', value: 'Yêu Thương', xs: [220, 820], y: 1500, size: 52, fit: 360, color: '#ffffff', ff: '"YB Serif", Georgia, serif', weight: '600' },
-          { id: 'sep', label: 'Ký tự nối', value: '+', xs: [290, 890], y: 1552, size: 36, color: '#ffffff', ff: '"YB Serif", Georgia, serif', weight: '600' },
-          { id: 'line2', label: 'Dòng chữ dưới', value: 'Hạnh Phúc', xs: [370, 970], y: 1612, size: 52, fit: 360, color: '#ffffff', ff: '"YB Serif", Georgia, serif', weight: '600' },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', xs: [370, 970], y: 1660, size: 20, color: '#f2f6ef', ff: '"YB Serif", Georgia, serif', weight: '600', ls: 2 },
-        ] },
-      { id: 'C-crystal-white', name: 'Pha Lê Trắng', overlay: 'file:///C:/YoungBooth-Frames/C-crystal-white.png', thumb: 'file:///C:/YoungBooth-Frames/C-crystal-white-thumb.png', background: '#ffffff', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 448, y: 1648 }, { x: 1048, y: 1648 }] },
-        slots: [{ x: 30, y: 30, w: 540, h: 380 }, { x: 30, y: 422, w: 540, h: 380 }, { x: 30, y: 814, w: 540, h: 380 }, { x: 30, y: 1206, w: 540, h: 380 }, { x: 630, y: 30, w: 540, h: 380 }, { x: 630, y: 422, w: 540, h: 380 }, { x: 630, y: 814, w: 540, h: 380 }, { x: 630, y: 1206, w: 540, h: 380 }],
-        texts: [] },
-      { id: 'C-black-stars', name: 'Ngôi Sao Đen', overlay: 'file:///C:/YoungBooth-Frames/C-black-stars.png', thumb: 'file:///C:/YoungBooth-Frames/C-black-stars-thumb.png', background: '#ffffff', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 448, y: 1648 }, { x: 1048, y: 1648 }] },
-        slots: [{ x: 30, y: 30, w: 540, h: 380 }, { x: 30, y: 422, w: 540, h: 380 }, { x: 30, y: 814, w: 540, h: 380 }, { x: 30, y: 1206, w: 540, h: 380 }, { x: 630, y: 30, w: 540, h: 380 }, { x: 630, y: 422, w: 540, h: 380 }, { x: 630, y: 814, w: 540, h: 380 }, { x: 630, y: 1206, w: 540, h: 380 }],
-        texts: [] },
-      { id: 'C-gold-stars', name: 'Sao Kim Tuyến', overlay: 'file:///C:/YoungBooth-Frames/C-gold-stars.png', thumb: 'file:///C:/YoungBooth-Frames/C-gold-stars-thumb.png', background: '#ffffff', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 448, y: 1648 }, { x: 1048, y: 1648 }] },
-        slots: [{ x: 40, y: 150, w: 520, h: 390 }, { x: 40, y: 556, w: 520, h: 390 }, { x: 40, y: 962, w: 520, h: 390 }, { x: 40, y: 1368, w: 520, h: 390 }, { x: 640, y: 150, w: 520, h: 390 }, { x: 640, y: 556, w: 520, h: 390 }, { x: 640, y: 962, w: 520, h: 390 }, { x: 640, y: 1368, w: 520, h: 390 }],
-        texts: [] },
-      { id: 'C-night-sky', name: 'Bầu Trời Sao', overlay: 'file:///C:/YoungBooth-Frames/C-night-sky.png', thumb: 'file:///C:/YoungBooth-Frames/C-night-sky-thumb.png', background: '#0b0b0d', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 36, y: 1648 }, { x: 636, y: 1648 }] },
-        slots: [{ x: 30, y: 30, w: 540, h: 380 }, { x: 30, y: 422, w: 540, h: 380 }, { x: 30, y: 814, w: 540, h: 380 }, { x: 30, y: 1206, w: 540, h: 380 }, { x: 630, y: 30, w: 540, h: 380 }, { x: 630, y: 422, w: 540, h: 380 }, { x: 630, y: 814, w: 540, h: 380 }, { x: 630, y: 1206, w: 540, h: 380 }],
-        texts: [] },
-      { id: 'C-quoc-khanh', name: 'Quốc Khánh 02.09', hidden: true, holiday: 'quockhanh', textGroup: 'quockhanh', overlay: 'file:///C:/YoungBooth-Frames/C-quoc-khanh.png', thumb: 'file:///C:/YoungBooth-Frames/C-quoc-khanh-thumb.png', background: '#f8eedb', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 40, y: 1648 }, { x: 640, y: 1648 }] },
-        slots: [{ x: 50, y: 50, w: 500, h: 386 }, { x: 50, y: 448, w: 500, h: 386 }, { x: 50, y: 846, w: 500, h: 386 }, { x: 50, y: 1244, w: 500, h: 386 }, { x: 650, y: 50, w: 500, h: 386 }, { x: 650, y: 448, w: 500, h: 386 }, { x: 650, y: 846, w: 500, h: 386 }, { x: 650, y: 1244, w: 500, h: 386 }],
-        texts: [
-          { id: 'date', label: 'Ngày lễ', value: '02.09', xs: [40, 640], y: 862, size: 48, color: '#d42a2a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', italic: true, align: 'left', stroke: '#ffffff', strokeW: 12, rotate: -4 },
-          { id: 'title', label: 'Dòng chữ dưới', value: 'VIỆT NAM', xs: [390, 990], y: 1740, size: 48, fit: 250, color: '#d42a2a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800' },
-        ] },
-      { id: 'C-sunburst', name: 'Tia Nắng Pháo Hoa', overlay: 'file:///C:/YoungBooth-Frames/C-sunburst.png', thumb: 'file:///C:/YoungBooth-Frames/C-sunburst-thumb.png', background: '#f8eedb', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 40, y: 1648 }, { x: 640, y: 1648 }] },
-        slots: [{ x: 50, y: 50, w: 500, h: 386 }, { x: 50, y: 448, w: 500, h: 386 }, { x: 50, y: 846, w: 500, h: 386 }, { x: 50, y: 1244, w: 500, h: 386 }, { x: 650, y: 50, w: 500, h: 386 }, { x: 650, y: 448, w: 500, h: 386 }, { x: 650, y: 846, w: 500, h: 386 }, { x: 650, y: 1244, w: 500, h: 386 }],
-        texts: [] },
-      { id: 'C-qk-blue', name: 'Độc Lập – Xanh Nhạt', hidden: true, holiday: 'quockhanh', textGroup: 'qk-motto', overlay: 'file:///C:/YoungBooth-Frames/C-qk-blue.png', thumb: 'file:///C:/YoungBooth-Frames/C-qk-blue-thumb.png', background: '#d6e6f1', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 234, y: 1648 }, { x: 834, y: 1648 }] },
-        slots: [{ x: 40, y: 110, w: 520, h: 367 }, { x: 40, y: 501, w: 520, h: 367 }, { x: 40, y: 892, w: 520, h: 367 }, { x: 40, y: 1283, w: 520, h: 367 }, { x: 640, y: 110, w: 520, h: 367 }, { x: 640, y: 501, w: 520, h: 367 }, { x: 640, y: 892, w: 520, h: 367 }, { x: 640, y: 1283, w: 520, h: 367 }],
-        texts: [
-          { id: 'header', label: 'Khẩu hiệu trên', value: 'ĐỘC LẬP — TỰ DO — HẠNH PHÚC', xs: [100, 700], y: 80, size: 24, fit: 440, color: '#1f2a44', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600', align: 'left' },
-          { id: 'title', label: 'Chữ dưới trái', value: 'VIỆT NAM', xs: [100, 700], y: 1760, size: 26, fit: 120, color: '#1f2a44', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600', align: 'left' },
-          { id: 'years', label: 'Chữ dưới phải', value: '1945 - 2026', xs: [540, 1140], y: 1700, size: 24, fit: 180, color: '#1f2a44', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600', align: 'right' },
-        ] },
-      { id: 'C-qk-red-gloss', name: 'Độc Lập – Đỏ Bóng', hidden: true, holiday: 'quockhanh', textGroup: 'qk-motto', overlay: 'file:///C:/YoungBooth-Frames/C-qk-red-gloss.png', thumb: 'file:///C:/YoungBooth-Frames/C-qk-red-gloss-thumb.png', background: '#d7261e', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 234, y: 1648 }, { x: 834, y: 1648 }] },
-        slots: [{ x: 40, y: 110, w: 520, h: 367 }, { x: 40, y: 501, w: 520, h: 367 }, { x: 40, y: 892, w: 520, h: 367 }, { x: 40, y: 1283, w: 520, h: 367 }, { x: 640, y: 110, w: 520, h: 367 }, { x: 640, y: 501, w: 520, h: 367 }, { x: 640, y: 892, w: 520, h: 367 }, { x: 640, y: 1283, w: 520, h: 367 }],
-        texts: [
-          { id: 'header', label: 'Khẩu hiệu trên', value: 'ĐỘC LẬP — TỰ DO — HẠNH PHÚC', xs: [100, 700], y: 80, size: 24, fit: 440, color: '#ffffff', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600', align: 'left' },
-          { id: 'title', label: 'Chữ dưới trái', value: 'VIỆT NAM', xs: [100, 700], y: 1760, size: 26, fit: 120, color: '#ffffff', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600', align: 'left' },
-          { id: 'years', label: 'Chữ dưới phải', value: '1945 - 2026', xs: [540, 1140], y: 1700, size: 24, fit: 180, color: '#ffffff', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600', align: 'right' },
-        ] },
-      { id: 'C-qk-29', name: 'Quốc Khánh 2.9 – Đỏ Trắng', hidden: true, holiday: 'quockhanh', textGroup: 'qk-29', overlay: 'file:///C:/YoungBooth-Frames/C-qk-29.png', thumb: 'file:///C:/YoungBooth-Frames/C-qk-29-thumb.png', background: '#ffffff', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 448, y: 1648 }, { x: 1048, y: 1648 }] },
-        slots: [{ x: 40, y: 110, w: 520, h: 384 }, { x: 40, y: 508, w: 520, h: 384 }, { x: 40, y: 906, w: 520, h: 384 }, { x: 40, y: 1304, w: 520, h: 384 }, { x: 640, y: 110, w: 520, h: 384 }, { x: 640, y: 508, w: 520, h: 384 }, { x: 640, y: 906, w: 520, h: 384 }, { x: 640, y: 1304, w: 520, h: 384 }],
-        texts: [
-          { id: 'badge', label: 'Số lớn', value: '2.9', xs: [50, 650], y: 82, size: 44, color: '#d42a2a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'left' },
-          { id: 'header', label: 'Dòng trên', value: 'MỪNG QUỐC KHÁNH', xs: [330, 930], y: 76, size: 20, fit: 280, color: '#d42a2a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', ls: 1 },
-          { id: 'footer', label: 'Dòng dưới', value: 'VIỆT NAM TỰ HÀO', xs: [300, 900], y: 1760, size: 20, fit: 250, color: '#d42a2a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', ls: 1 },
-        ] },
-      { id: 'C-qk-white-flags', name: 'Độc Lập – Trắng Cờ Hoa', hidden: true, holiday: 'quockhanh', textGroup: 'qk-white-flags', overlay: 'file:///C:/YoungBooth-Frames/C-qk-white-flags.png', thumb: 'file:///C:/YoungBooth-Frames/C-qk-white-flags-thumb.png', background: '#ffffff', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 234, y: 1648 }, { x: 834, y: 1648 }] },
-        slots: [{ x: 40, y: 170, w: 520, h: 359 }, { x: 40, y: 543, w: 520, h: 359 }, { x: 40, y: 916, w: 520, h: 359 }, { x: 40, y: 1289, w: 520, h: 359 }, { x: 640, y: 170, w: 520, h: 359 }, { x: 640, y: 543, w: 520, h: 359 }, { x: 640, y: 916, w: 520, h: 359 }, { x: 640, y: 1289, w: 520, h: 359 }],
-        texts: [
-          { id: 'kicker', label: 'Dòng nhỏ', value: 'Còn gì vui hơn ?', xs: [300, 900], y: 62, size: 22, color: '#1a1a1a', ff: '"Dancing Script", cursive', weight: '600' },
-          { id: 'header', label: 'Dòng chính', value: 'Độc lập - Tự do', xs: [300, 900], y: 120, size: 38, fit: 330, color: '#1a1a1a', ff: '"Dancing Script", cursive', weight: '700' },
-        ] },
-      { id: 'C-qk-maroon', name: 'Độc Lập – Đỏ Thẫm Hoa Văn', hidden: true, holiday: 'quockhanh', textGroup: 'qk-maroon', overlay: 'file:///C:/YoungBooth-Frames/C-qk-maroon.png', thumb: 'file:///C:/YoungBooth-Frames/C-qk-maroon-thumb.png', background: '#8e1717', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 448, y: 1648 }, { x: 1048, y: 1648 }] },
-        slots: [{ x: 40, y: 110, w: 520, h: 370, radius: 36 }, { x: 40, y: 510, w: 520, h: 370, radius: 36 }, { x: 40, y: 910, w: 520, h: 370, radius: 36 }, { x: 40, y: 1310, w: 520, h: 370, radius: 36 }, { x: 640, y: 110, w: 520, h: 370, radius: 36 }, { x: 640, y: 510, w: 520, h: 370, radius: 36 }, { x: 640, y: 910, w: 520, h: 370, radius: 36 }, { x: 640, y: 1310, w: 520, h: 370, radius: 36 }],
-        texts: [
-          { id: 'header', label: 'Khẩu hiệu', value: 'ĐỘC LẬP - TỰ DO', xs: [560, 1160], y: 74, size: 24, fit: 330, color: '#ffd21f', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'right' },
-        ] },
-      { id: 'C-qk-bronze', name: 'Không Gì Quý Hơn Độc Lập Tự Do', hidden: true, holiday: 'quockhanh', textGroup: 'qk-bronze', overlay: 'file:///C:/YoungBooth-Frames/C-qk-bronze.png', thumb: 'file:///C:/YoungBooth-Frames/C-qk-bronze-thumb.png', background: '#7b5e2d', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 448, y: 1648 }, { x: 1048, y: 1648 }] },
-        slots: [{ x: 40, y: 40, w: 520, h: 369 }, { x: 40, y: 423, w: 520, h: 369 }, { x: 40, y: 806, w: 520, h: 369 }, { x: 40, y: 1189, w: 520, h: 369 }, { x: 640, y: 40, w: 520, h: 369 }, { x: 640, y: 423, w: 520, h: 369 }, { x: 640, y: 806, w: 520, h: 369 }, { x: 640, y: 1189, w: 520, h: 369 }],
-        texts: [
-          { id: 'quote', label: 'Câu trích', value: '“Không có gì quý hơn độc lập, tự do.”', xs: [330, 930], y: 1640, size: 24, w: 230, lh: 32, color: '#f1d58a', ff: '"YB Script", "Dancing Script", cursive' },
-        ] },
-      { id: 'C-qk-airmail', name: 'Thư Bưu Chính 2/9', hidden: true, holiday: 'quockhanh', textGroup: 'qk-airmail', overlay: 'file:///C:/YoungBooth-Frames/C-qk-airmail.png', thumb: 'file:///C:/YoungBooth-Frames/C-qk-airmail-thumb.png', background: '#f3ece0', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 40, y: 1580 }, { x: 640, y: 1580 }] },
-        slots: [{ x: 40, y: 40, w: 520, h: 323 }, { x: 40, y: 379, w: 520, h: 323 }, { x: 40, y: 718, w: 520, h: 323 }, { x: 40, y: 1057, w: 520, h: 323 }, { x: 640, y: 40, w: 520, h: 323 }, { x: 640, y: 379, w: 520, h: 323 }, { x: 640, y: 718, w: 520, h: 323 }, { x: 640, y: 1057, w: 520, h: 323 }],
-        texts: [
-          { id: 'para2', label: 'Đoạn dài', value: 'Chúc mừng ngày Quốc khánh 2/9 – cùng nhau lưu giữ khoảnh khắc tự hào.', xs: [44, 644], y: 1440, size: 22, w: 300, lh: 30, color: '#c8252b', ff: '"Noto Serif", Georgia, serif', weight: '700', align: 'left' },
-        ] },
-      { id: 'C-trungthu', name: 'Trung Thu', hidden: true, holiday: 'trungthu', textGroup: 'trungthu', overlay: 'file:///C:/YoungBooth-Frames/C-trungthu.png', thumb: 'file:///C:/YoungBooth-Frames/C-trungthu-thumb.png', background: '#4a2a9e', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 448, y: 1648 }, { x: 1048, y: 1648 }] },
-        slots: [{ x: 30, y: 60, w: 540, h: 374 }, { x: 30, y: 448, w: 540, h: 374 }, { x: 30, y: 836, w: 540, h: 374 }, { x: 30, y: 1224, w: 540, h: 374 }, { x: 630, y: 60, w: 540, h: 374 }, { x: 630, y: 448, w: 540, h: 374 }, { x: 630, y: 836, w: 540, h: 374 }, { x: 630, y: 1224, w: 540, h: 374 }],
-        texts: [
-          { id: 'title', label: 'Tiêu đề', value: 'Happy Mid Autumn', xs: [300, 900], y: 1690, size: 30, fit: 290, color: '#ffffff', ff: '"Baloo 2", "Be Vietnam Pro", sans-serif', weight: '700' },
-        ] },
-      { id: 'C-cosmos', name: 'Cosmos – Ngà', textGroup: 'cosmos', overlay: 'file:///C:/YoungBooth-Frames/C-cosmos.png', thumb: 'file:///C:/YoungBooth-Frames/C-cosmos-thumb.png', background: '#f4f3f1', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 448, y: 1640 }, { x: 1048, y: 1640 }] },
-        slots: [{ x: 36, y: 36, w: 528, h: 348, radius: 28 }, { x: 36, y: 398, w: 528, h: 348, radius: 28 }, { x: 36, y: 760, w: 528, h: 348, radius: 28 }, { x: 36, y: 1122, w: 528, h: 348, radius: 28 }, { x: 636, y: 36, w: 528, h: 348, radius: 28 }, { x: 636, y: 398, w: 528, h: 348, radius: 28 }, { x: 636, y: 760, w: 528, h: 348, radius: 28 }, { x: 636, y: 1122, w: 528, h: 348, radius: 28 }],
-        texts: [
-          { id: 'line1', label: 'Tiêu đề dòng 1', value: 'Khoảnh khắc', xs: [40, 640], y: 1556, size: 54, fit: 520, color: '#111111', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'left' },
-          { id: 'line2', label: 'Tiêu đề dòng 2', value: 'có cá tính', xs: [40, 640], y: 1614, size: 54, fit: 520, color: '#111111', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'left' },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', xs: [84, 684], y: 1686, size: 22, fit: 200, color: '#111111', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '600', align: 'left' },
-        ] },
-      { id: 'C-cosmos-noir', name: 'Cosmos – Noir', textGroup: 'cosmos', overlay: 'file:///C:/YoungBooth-Frames/C-cosmos-noir.png', thumb: 'file:///C:/YoungBooth-Frames/C-cosmos-noir-thumb.png', background: '#0f0f0f', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 448, y: 1640 }, { x: 1048, y: 1640 }] },
-        slots: [{ x: 36, y: 36, w: 528, h: 348, radius: 28 }, { x: 36, y: 398, w: 528, h: 348, radius: 28 }, { x: 36, y: 760, w: 528, h: 348, radius: 28 }, { x: 36, y: 1122, w: 528, h: 348, radius: 28 }, { x: 636, y: 36, w: 528, h: 348, radius: 28 }, { x: 636, y: 398, w: 528, h: 348, radius: 28 }, { x: 636, y: 760, w: 528, h: 348, radius: 28 }, { x: 636, y: 1122, w: 528, h: 348, radius: 28 }],
-        texts: [
-          { id: 'line1', label: 'Tiêu đề dòng 1', value: 'Khoảnh khắc', xs: [40, 640], y: 1556, size: 54, fit: 520, color: '#f4f3f1', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'left' },
-          { id: 'line2', label: 'Tiêu đề dòng 2', value: 'có cá tính', xs: [40, 640], y: 1614, size: 54, fit: 520, color: '#f4f3f1', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'left' },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', xs: [84, 684], y: 1686, size: 22, fit: 200, color: '#f4f3f1', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '600', align: 'left' },
-        ] },
-      { id: 'C-tet-truong', name: 'Tết Trường – Đỏ Son', hidden: true, holiday: 'truong', textGroup: 'truong', overlay: 'file:///C:/YoungBooth-Frames/C-tet-truong.png', thumb: 'file:///C:/YoungBooth-Frames/C-tet-truong-thumb.png', background: '#a3192b', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 44, y: 1622 }, { x: 644, y: 1622 }] },
-        slots: [{ x: 44, y: 96, w: 512, h: 321 }, { x: 44, y: 451, w: 512, h: 321 }, { x: 44, y: 806, w: 512, h: 321 }, { x: 44, y: 1161, w: 512, h: 321 }, { x: 644, y: 96, w: 512, h: 321 }, { x: 644, y: 451, w: 512, h: 321 }, { x: 644, y: 806, w: 512, h: 321 }, { x: 644, y: 1161, w: 512, h: 321 }],
-        texts: [
-          { id: 'school', label: 'Tên trường', value: 'TRƯỜNG THPT YOUNG BOOTH', x: 140, y: 1552, size: 28, fit: 398, color: '#1f4fa3', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'left' },
-          { id: 'khoa', label: 'Khóa', value: 'Khóa 2023 – 2026', x: 140, y: 1580, size: 19, fit: 398, color: '#b3202e', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '600', align: 'left' },
-          { id: 'nam', label: 'Năm', value: '2026', x: 48, y: 80, size: 58, color: '#f5c443', ff: '"Baloo 2", "Be Vietnam Pro", sans-serif', weight: '800', align: 'left', stroke: '#4a0c14', strokeW: 8, rotate: -6 },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', xs: [556, 1156], y: 1750, size: 18, color: '#f7d98a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '600', ls: 3, align: 'right' },
-          { id: 'school', label: 'Tên trường', value: 'TRƯỜNG THPT YOUNG BOOTH', x: 740, y: 1552, size: 28, fit: 398, color: '#1f4fa3', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'left' },
-          { id: 'khoa', label: 'Khóa', value: 'Khóa 2023 – 2026', x: 740, y: 1580, size: 19, fit: 398, color: '#b3202e', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '600', align: 'left' },
-          { id: 'nam', label: 'Năm', value: '2026', x: 648, y: 80, size: 58, color: '#f5c443', ff: '"Baloo 2", "Be Vietnam Pro", sans-serif', weight: '800', align: 'left', stroke: '#4a0c14', strokeW: 8, rotate: -6 },
-          { id: 'slogan', label: 'Khẩu hiệu lớn (thay Photo Time)', value: 'THANH XUÂN', x: 556, y: 1676, size: 44, fit: 560, color: '#fcd9c4', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600', ls: 3, align: 'right' },
-          { id: 'slogan', label: 'Khẩu hiệu lớn (thay Photo Time)', value: 'THANH XUÂN', x: 1156, y: 1676, size: 44, fit: 560, color: '#fcd9c4', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600', ls: 3, align: 'right' },
-        ] },
+      { id: 'C-default', name: 'Chocolate YoungBooth', std: 'C', textGroup: 'chung', background: '#f3ebdd', ink: '#5a3a2e', thumb: 'file:///C:/YoungBooth-Frames/std/C-default-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'C-std-white', name: 'Save The Date – Trắng', std: 'C', textGroup: 'std-white', background: '#ffffff', ink: '#5a3a2e', thumb: 'file:///C:/YoungBooth-Frames/std/C-std-white-thumb.png', texts: [{ id: 'line1', label: 'Dòng chính – phần 1', value: 'Khoảnh Khắc', role: 'title' }, { id: 'line2', label: 'Dòng chính – phần 2', value: 'Đáng Nhớ', role: 'title' }, { id: 'tagline', label: 'Dòng phụ', value: 'SAVE THE DATE', role: 'sub' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'C-clover-sage', name: 'Cỏ Bốn Lá – Sage', std: 'C', textGroup: 'clover-sage', background: '#c3d1ba', ink: '#3f5a36', overlay: 'file:///C:/YoungBooth-Frames/std/C-clover-sage.png', thumb: 'file:///C:/YoungBooth-Frames/std/C-clover-sage-thumb.png', texts: [{ id: 'line1', label: 'Chữ trước dấu nối', value: 'Yêu Thương', role: 'title' }, { id: 'sep', label: 'Ký tự nối', value: '+', role: 'title', conn: true }, { id: 'line2', label: 'Chữ sau dấu nối', value: 'Hạnh Phúc', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'C-crystal-white', name: 'Pha Lê Trắng', std: 'C', textGroup: 'chung', background: '#ffffff', ink: '#3b2d4f', overlay: 'file:///C:/YoungBooth-Frames/std/C-crystal-white.png', thumb: 'file:///C:/YoungBooth-Frames/std/C-crystal-white-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'C-black-stars', name: 'Ngôi Sao Đen', std: 'C', textGroup: 'chung', background: '#ffffff', ink: '#3b2d4f', overlay: 'file:///C:/YoungBooth-Frames/std/C-black-stars.png', thumb: 'file:///C:/YoungBooth-Frames/std/C-black-stars-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'C-gold-stars', name: 'Sao Kim Tuyến', std: 'C', textGroup: 'chung', background: '#ffffff', ink: '#3b2d4f', overlay: 'file:///C:/YoungBooth-Frames/std/C-gold-stars.png', thumb: 'file:///C:/YoungBooth-Frames/std/C-gold-stars-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'C-night-sky', name: 'Bầu Trời Sao', std: 'C', textGroup: 'chung', background: '#0b0b0d', ink: '#f7d774', overlay: 'file:///C:/YoungBooth-Frames/std/C-night-sky.png', thumb: 'file:///C:/YoungBooth-Frames/std/C-night-sky-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'C-quoc-khanh', name: 'Quốc Khánh 02.09', std: 'C', hidden: true, holiday: 'quockhanh', textGroup: 'quockhanh', background: '#f8eedb', ink: '#d42a2a', overlay: 'file:///C:/YoungBooth-Frames/std/C-quoc-khanh.png', thumb: 'file:///C:/YoungBooth-Frames/std/C-quoc-khanh-thumb.png', texts: [{ id: 'title', label: 'Dòng chính', value: 'VIỆT NAM', role: 'title' }, { id: 'date', label: 'Ngày lễ', value: '02.09', role: 'sub' }] },
+      { id: 'C-sunburst', name: 'Tia Nắng Pháo Hoa', std: 'C', textGroup: 'chung', background: '#f8eedb', ink: '#c8252b', overlay: 'file:///C:/YoungBooth-Frames/std/C-sunburst.png', thumb: 'file:///C:/YoungBooth-Frames/std/C-sunburst-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'C-qk-blue', name: 'Độc Lập – Xanh Nhạt', std: 'C', hidden: true, holiday: 'quockhanh', textGroup: 'qk-motto', background: '#d6e6f1', ink: '#1f2a44', overlay: 'file:///C:/YoungBooth-Frames/std/C-qk-blue.png', thumb: 'file:///C:/YoungBooth-Frames/std/C-qk-blue-thumb.png', texts: [{ id: 'header', label: 'Khẩu hiệu', value: 'ĐỘC LẬP — TỰ DO — HẠNH PHÚC', role: 'title' }, { id: 'title', label: 'Dòng phụ 1', value: 'VIỆT NAM', role: 'sub' }, { id: 'years', label: 'Dòng phụ 2', value: '1945 - 2026', role: 'sub' }] },
+      { id: 'C-qk-red-gloss', name: 'Độc Lập – Đỏ Bóng', std: 'C', hidden: true, holiday: 'quockhanh', textGroup: 'qk-motto', background: '#d7261e', ink: '#ffffff', overlay: 'file:///C:/YoungBooth-Frames/std/C-qk-red-gloss.png', thumb: 'file:///C:/YoungBooth-Frames/std/C-qk-red-gloss-thumb.png', texts: [{ id: 'header', label: 'Khẩu hiệu', value: 'ĐỘC LẬP — TỰ DO — HẠNH PHÚC', role: 'title' }, { id: 'title', label: 'Dòng phụ 1', value: 'VIỆT NAM', role: 'sub' }, { id: 'years', label: 'Dòng phụ 2', value: '1945 - 2026', role: 'sub' }] },
+      { id: 'C-qk-29', name: 'Quốc Khánh 2.9 – Đỏ Trắng', std: 'C', hidden: true, holiday: 'quockhanh', textGroup: 'qk-29', background: '#ffffff', ink: '#d42a2a', overlay: 'file:///C:/YoungBooth-Frames/std/C-qk-29.png', thumb: 'file:///C:/YoungBooth-Frames/std/C-qk-29-thumb.png', texts: [{ id: 'header', label: 'Dòng chính', value: 'MỪNG QUỐC KHÁNH', role: 'title' }, { id: 'badge', label: 'Số lớn', value: '2.9', role: 'sub' }, { id: 'footer', label: 'Dòng phụ', value: 'VIỆT NAM TỰ HÀO', role: 'sub' }] },
+      { id: 'C-qk-white-flags', name: 'Độc Lập – Trắng Cờ Hoa', std: 'C', hidden: true, holiday: 'quockhanh', textGroup: 'qk-white-flags', background: '#ffffff', ink: '#c8252b', overlay: 'file:///C:/YoungBooth-Frames/std/C-qk-white-flags.png', thumb: 'file:///C:/YoungBooth-Frames/std/C-qk-white-flags-thumb.png', texts: [{ id: 'header', label: 'Dòng chính', value: 'Độc lập - Tự do', role: 'title' }, { id: 'kicker', label: 'Dòng phụ', value: 'Còn gì vui hơn ?', role: 'sub' }] },
+      { id: 'C-qk-maroon', name: 'Độc Lập – Đỏ Thẫm Hoa Văn', std: 'C', hidden: true, holiday: 'quockhanh', textGroup: 'qk-maroon', background: '#8e1717', ink: '#ffd21f', overlay: 'file:///C:/YoungBooth-Frames/std/C-qk-maroon.png', thumb: 'file:///C:/YoungBooth-Frames/std/C-qk-maroon-thumb.png', texts: [{ id: 'header', label: 'Khẩu hiệu', value: 'ĐỘC LẬP - TỰ DO', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'C-qk-bronze', name: 'Không Gì Quý Hơn Độc Lập Tự Do', std: 'C', hidden: true, holiday: 'quockhanh', textGroup: 'qk-bronze', background: '#7b5e2d', ink: '#f1d58a', overlay: 'file:///C:/YoungBooth-Frames/std/C-qk-bronze.png', thumb: 'file:///C:/YoungBooth-Frames/std/C-qk-bronze-thumb.png', texts: [{ id: 'kicker', label: 'Dòng chính 1', value: 'CHÀO MỪNG', role: 'title' }, { id: 'header', label: 'Dòng chính 2', value: 'QUỐC KHÁNH', role: 'title' }, { id: 'title', label: 'Dòng chính 3', value: 'VIỆT NAM', role: 'title' }, { id: 'quote', label: 'Câu trích', value: '“Không có gì quý hơn độc lập, tự do.”', role: 'sub' }] },
+      { id: 'C-qk-airmail', name: 'Thư Bưu Chính 2/9', std: 'C', hidden: true, holiday: 'quockhanh', textGroup: 'qk-airmail', background: '#f3ece0', ink: '#c8252b', overlay: 'file:///C:/YoungBooth-Frames/std/C-qk-airmail.png', thumb: 'file:///C:/YoungBooth-Frames/std/C-qk-airmail-thumb.png', texts: [{ id: 'para1', label: 'Dòng chính', value: '2/9 – Ngày Quốc khánh', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'C-trungthu', name: 'Trung Thu', std: 'C', hidden: true, holiday: 'trungthu', textGroup: 'trungthu', background: '#4a2a9e', ink: '#ffffff', overlay: 'file:///C:/YoungBooth-Frames/std/C-trungthu.png', thumb: 'file:///C:/YoungBooth-Frames/std/C-trungthu-thumb.png', texts: [{ id: 'title', label: 'Dòng chính', value: 'Happy Mid Autumn', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'C-cosmos', name: 'Cosmos – Ngà', std: 'C', textGroup: 'cosmos', background: '#fbf3e9', ink: '#7a5a48', thumb: 'file:///C:/YoungBooth-Frames/std/C-cosmos-thumb.png', texts: [{ id: 'line1', label: 'Dòng chính – phần 1', value: 'Khoảnh khắc', role: 'title' }, { id: 'line2', label: 'Dòng chính – phần 2', value: 'có cá tính', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'C-cosmos-noir', name: 'Cosmos – Noir', std: 'C', textGroup: 'cosmos', background: '#0f0f0f', ink: '#f4f3f1', thumb: 'file:///C:/YoungBooth-Frames/std/C-cosmos-noir-thumb.png', texts: [{ id: 'line1', label: 'Dòng chính – phần 1', value: 'Khoảnh khắc', role: 'title' }, { id: 'line2', label: 'Dòng chính – phần 2', value: 'có cá tính', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'C-tet-truong', name: 'Tết Trường – Đỏ Son', std: 'C', hidden: true, holiday: 'truong', textGroup: 'truong', background: '#a3192b', ink: '#f7d98a', overlay: 'file:///C:/YoungBooth-Frames/std/C-tet-truong.png', thumb: 'file:///C:/YoungBooth-Frames/std/C-tet-truong-thumb.png', texts: [{ id: 'school', label: 'Tên trường', value: 'TRƯỜNG THPT YOUNG BOOTH', role: 'title' }, { id: 'khoa', label: 'Khóa', value: 'Khóa 2023 – 2026', role: 'sub' }, { id: 'slogan', label: 'Khẩu hiệu', value: 'THANH XUÂN', role: 'sub' }] },
   ],
   D: [
-      { id: 'D-std-white', name: 'Save The Date – Trắng', textGroup: 'std-white', overlay: 'file:///C:/YoungBooth-Frames/D-std-white.png', thumb: 'file:///C:/YoungBooth-Frames/D-std-white-thumb.png', background: '#ffffff', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, cut2inch: true, noRotate: false, qr: { size: 120, label: false, at: [{ x: 1567, y: 420 }, { x: 1567, y: 1020 }] },
-        slots: [{ x: 30, y: 30, w: 700, h: 540 }, { x: 754, y: 30, w: 700, h: 540 }, { x: 30, y: 630, w: 700, h: 540 }, { x: 754, y: 630, w: 700, h: 540 }],
-        texts: [
-          { id: 'line1', label: 'Dòng chữ 1', value: 'Khoảnh Khắc', x: 1612, ys: [150, 750], size: 46, fit: 300, color: '#1a1a1a', ff: '"YB Script", "Dancing Script", cursive' },
-          { id: 'line2', label: 'Dòng chữ 2', value: 'Đáng Nhớ', x: 1642, ys: [220, 820], size: 46, fit: 300, color: '#1a1a1a', ff: '"YB Script", "Dancing Script", cursive' },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', x: 1627, ys: [280, 880], size: 20, color: '#333333', ff: '"YB Serif", Georgia, serif', weight: '600', ls: 2 },
-          { id: 'tagline', label: 'Dòng dưới ngày', value: 'SAVE THE DATE', x: 1627, ys: [315, 915], size: 18, color: '#333333', ff: '"YB Serif", Georgia, serif', weight: '600', ls: 3 },
-        ] },
-      { id: 'D-tet-truong', name: 'Tết Trường – Đỏ Son', hidden: true, holiday: 'truong', textGroup: 'truong', overlay: 'file:///C:/YoungBooth-Frames/D-tet-truong.png', thumb: 'file:///C:/YoungBooth-Frames/D-tet-truong-thumb.png', background: '#a3192b', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 716, y: 1012 }, { x: 1616, y: 1012 }] },
-        slots: [{ x: 60, y: 112, w: 780, h: 620 }, { x: 960, y: 112, w: 780, h: 620 }],
-        texts: [
-          { id: 'school', label: 'Tên trường', value: 'TRƯỜNG THPT YOUNG BOOTH', x: 150, y: 845, size: 27, fit: 472, color: '#1f4fa3', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'left' },
-          { id: 'khoa', label: 'Khóa', value: 'Khóa 2023 – 2026', x: 150, y: 872, size: 19, fit: 472, color: '#b3202e', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '600', align: 'left' },
-          { id: 'nam', label: 'Năm', value: '2026', x: 62, y: 92, size: 64, color: '#f5c443', ff: '"Baloo 2", "Be Vietnam Pro", sans-serif', weight: '800', align: 'left', stroke: '#4a0c14', strokeW: 8, rotate: -6 },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', xs: [62, 962], y: 1164, size: 18, color: '#f7d98a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '600', ls: 3, align: 'left' },
-          { id: 'school', label: 'Tên trường', value: 'TRƯỜNG THPT YOUNG BOOTH', x: 1050, y: 845, size: 27, fit: 472, color: '#1f4fa3', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'left' },
-          { id: 'khoa', label: 'Khóa', value: 'Khóa 2023 – 2026', x: 1050, y: 872, size: 19, fit: 472, color: '#b3202e', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '600', align: 'left' },
-          { id: 'nam', label: 'Năm', value: '2026', x: 962, y: 92, size: 64, color: '#f5c443', ff: '"Baloo 2", "Be Vietnam Pro", sans-serif', weight: '800', align: 'left', stroke: '#4a0c14', strokeW: 8, rotate: -6 },
-          { id: 'slogan', label: 'Khẩu hiệu lớn (thay Photo Time)', value: 'THANH XUÂN', x: 62, y: 1098, size: 44, fit: 630, color: '#fcd9c4', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600', ls: 3, align: 'left' },
-          { id: 'slogan', label: 'Khẩu hiệu lớn (thay Photo Time)', value: 'THANH XUÂN', x: 962, y: 1098, size: 44, fit: 630, color: '#fcd9c4', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600', ls: 3, align: 'left' },
-        ] },
   ],
   F: [
-      { id: 'F-crystal-white', name: 'Pha Lê Trắng', overlay: 'file:///C:/YoungBooth-Frames/F-crystal-white.png', thumb: 'file:///C:/YoungBooth-Frames/F-crystal-white-thumb.png', background: '#ffffff', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1515, y: 610 }] },
-        slots: [{ x: 48, y: 48, w: 663, h: 542 }, { x: 731, y: 48, w: 663, h: 542 }, { x: 48, y: 610, w: 663, h: 542 }, { x: 731, y: 610, w: 663, h: 542 }],
-        texts: [] },
-      { id: 'F-crystal-pink', name: 'Pha Lê Hồng', overlay: 'file:///C:/YoungBooth-Frames/F-crystal-pink.png', thumb: 'file:///C:/YoungBooth-Frames/F-crystal-pink-thumb.png', background: '#ffffff', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1515, y: 610 }] },
-        slots: [{ x: 48, y: 48, w: 663, h: 542 }, { x: 731, y: 48, w: 663, h: 542 }, { x: 48, y: 610, w: 663, h: 542 }, { x: 731, y: 610, w: 663, h: 542 }],
-        texts: [] },
-      { id: 'F-black-stars', name: 'Ngôi Sao Đen', overlay: 'file:///C:/YoungBooth-Frames/F-black-stars.png', thumb: 'file:///C:/YoungBooth-Frames/F-black-stars-thumb.png', background: '#ffffff', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1515, y: 610 }] },
-        slots: [{ x: 48, y: 48, w: 663, h: 542 }, { x: 731, y: 48, w: 663, h: 542 }, { x: 48, y: 610, w: 663, h: 542 }, { x: 731, y: 610, w: 663, h: 542 }],
-        texts: [] },
-      { id: 'F-black-stars-dense', name: 'Ngôi Sao Dày', overlay: 'file:///C:/YoungBooth-Frames/F-black-stars-dense.png', thumb: 'file:///C:/YoungBooth-Frames/F-black-stars-dense-thumb.png', background: '#ffffff', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1515, y: 610 }] },
-        slots: [{ x: 48, y: 48, w: 663, h: 542 }, { x: 731, y: 48, w: 663, h: 542 }, { x: 48, y: 610, w: 663, h: 542 }, { x: 731, y: 610, w: 663, h: 542 }],
-        texts: [] },
-      { id: 'F-gold-stars', name: 'Sao Kim Tuyến', overlay: 'file:///C:/YoungBooth-Frames/F-gold-stars.png', thumb: 'file:///C:/YoungBooth-Frames/F-gold-stars-thumb.png', background: '#ffffff', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1515, y: 610 }] },
-        slots: [{ x: 48, y: 48, w: 663, h: 542 }, { x: 731, y: 48, w: 663, h: 542 }, { x: 48, y: 610, w: 663, h: 542 }, { x: 731, y: 610, w: 663, h: 542 }],
-        texts: [] },
-      { id: 'F-gold-stars-blush', name: 'Sao Kim Tuyến Hồng', overlay: 'file:///C:/YoungBooth-Frames/F-gold-stars-blush.png', thumb: 'file:///C:/YoungBooth-Frames/F-gold-stars-blush-thumb.png', background: '#fdeef0', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1515, y: 610 }] },
-        slots: [{ x: 48, y: 48, w: 663, h: 542 }, { x: 731, y: 48, w: 663, h: 542 }, { x: 48, y: 610, w: 663, h: 542 }, { x: 731, y: 610, w: 663, h: 542 }],
-        texts: [] },
-      { id: 'F-night-sky', name: 'Bầu Trời Sao', overlay: 'file:///C:/YoungBooth-Frames/F-night-sky.png', thumb: 'file:///C:/YoungBooth-Frames/F-night-sky-thumb.png', background: '#0b0b0d', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1515, y: 610 }] },
-        slots: [{ x: 48, y: 48, w: 663, h: 542 }, { x: 731, y: 48, w: 663, h: 542 }, { x: 48, y: 610, w: 663, h: 542 }, { x: 731, y: 610, w: 663, h: 542 }],
-        texts: [] },
-      { id: 'F-night-sky-violet', name: 'Bầu Trời Sao – Tím Đêm', overlay: 'file:///C:/YoungBooth-Frames/F-night-sky-violet.png', thumb: 'file:///C:/YoungBooth-Frames/F-night-sky-violet-thumb.png', background: '#140d2a', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1515, y: 610 }] },
-        slots: [{ x: 48, y: 48, w: 663, h: 542 }, { x: 731, y: 48, w: 663, h: 542 }, { x: 48, y: 610, w: 663, h: 542 }, { x: 731, y: 610, w: 663, h: 542 }],
-        texts: [] },
-      { id: 'F-quoc-khanh', name: 'Quốc Khánh 02.09', hidden: true, holiday: 'quockhanh', textGroup: 'quockhanh', overlay: 'file:///C:/YoungBooth-Frames/F-quoc-khanh.png', thumb: 'file:///C:/YoungBooth-Frames/F-quoc-khanh-thumb.png', background: '#f8eedb', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1556, y: 1020 }] },
-        slots: [{ x: 70, y: 70, w: 668, h: 523 }, { x: 752, y: 70, w: 668, h: 523 }, { x: 70, y: 607, w: 668, h: 523 }, { x: 752, y: 607, w: 668, h: 523 }],
-        texts: [
-          { id: 'date', label: 'Ngày lễ', value: '02.09', x: 1440, y: 190, size: 76, color: '#d42a2a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', italic: true, align: 'left', stroke: '#ffffff', strokeW: 12, rotate: -4 },
-          { id: 'title', label: 'Dòng chữ dưới', value: 'VIỆT NAM', x: 1610, y: 690, size: 58, fit: 320, color: '#d42a2a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800' },
-        ] },
-      { id: 'F-qk-blue', name: 'Độc Lập – Xanh Nhạt', hidden: true, holiday: 'quockhanh', textGroup: 'qk-motto', overlay: 'file:///C:/YoungBooth-Frames/F-qk-blue.png', thumb: 'file:///C:/YoungBooth-Frames/F-qk-blue-thumb.png', background: '#d6e6f1', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1556, y: 1020 }] },
-        slots: [{ x: 50, y: 120, w: 673, h: 503 }, { x: 747, y: 120, w: 673, h: 503 }, { x: 50, y: 647, w: 673, h: 503 }, { x: 747, y: 647, w: 673, h: 503 }],
-        texts: [
-          { id: 'header', label: 'Khẩu hiệu trên', value: 'ĐỘC LẬP — TỰ DO — HẠNH PHÚC', x: 120, y: 84, size: 34, fit: 1200, color: '#1f2a44', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600', align: 'left' },
-          { id: 'title', label: 'Chữ dưới trái', value: 'VIỆT NAM', x: 1610, y: 600, size: 40, fit: 320, color: '#1f2a44', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600' },
-          { id: 'years', label: 'Chữ dưới phải', value: '1945 - 2026', x: 1610, y: 660, size: 34, fit: 320, color: '#1f2a44', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600' },
-        ] },
-      { id: 'F-qk-red-gloss', name: 'Độc Lập – Đỏ Bóng', hidden: true, holiday: 'quockhanh', textGroup: 'qk-motto', overlay: 'file:///C:/YoungBooth-Frames/F-qk-red-gloss.png', thumb: 'file:///C:/YoungBooth-Frames/F-qk-red-gloss-thumb.png', background: '#d7261e', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1556, y: 1020 }] },
-        slots: [{ x: 50, y: 120, w: 673, h: 503 }, { x: 747, y: 120, w: 673, h: 503 }, { x: 50, y: 647, w: 673, h: 503 }, { x: 747, y: 647, w: 673, h: 503 }],
-        texts: [
-          { id: 'header', label: 'Khẩu hiệu trên', value: 'ĐỘC LẬP — TỰ DO — HẠNH PHÚC', x: 120, y: 84, size: 34, fit: 1200, color: '#ffffff', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600', align: 'left' },
-          { id: 'title', label: 'Chữ dưới trái', value: 'VIỆT NAM', x: 1610, y: 600, size: 40, fit: 320, color: '#ffffff', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600' },
-          { id: 'years', label: 'Chữ dưới phải', value: '1945 - 2026', x: 1610, y: 660, size: 34, fit: 320, color: '#ffffff', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600' },
-        ] },
-      { id: 'F-qk-29', name: 'Quốc Khánh 2.9 – Đỏ Trắng', hidden: true, holiday: 'quockhanh', textGroup: 'qk-29', overlay: 'file:///C:/YoungBooth-Frames/F-qk-29.png', thumb: 'file:///C:/YoungBooth-Frames/F-qk-29-thumb.png', background: '#ffffff', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1538, y: 260 }] },
-        slots: [{ x: 50, y: 130, w: 679, h: 504 }, { x: 741, y: 130, w: 679, h: 504 }, { x: 50, y: 646, w: 679, h: 504 }, { x: 741, y: 646, w: 679, h: 504 }],
-        texts: [
-          { id: 'badge', label: 'Số lớn', value: '2.9', x: 60, y: 104, size: 72, color: '#d42a2a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'left' },
-          { id: 'header', label: 'Dòng trên', value: 'MỪNG QUỐC KHÁNH', x: 760, y: 96, size: 30, fit: 700, color: '#d42a2a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', ls: 1 },
-          { id: 'footer', label: 'Dòng dưới', value: 'VIỆT NAM TỰ HÀO', x: 1610, y: 760, size: 30, fit: 330, color: '#d42a2a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', ls: 1 },
-        ] },
-      { id: 'F-qk-white-flags', name: 'Độc Lập – Trắng Cờ Hoa', hidden: true, holiday: 'quockhanh', textGroup: 'qk-white-flags', overlay: 'file:///C:/YoungBooth-Frames/F-qk-white-flags.png', thumb: 'file:///C:/YoungBooth-Frames/F-qk-white-flags-thumb.png', background: '#ffffff', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1538, y: 440 }] },
-        slots: [{ x: 50, y: 170, w: 677, h: 482 }, { x: 743, y: 170, w: 677, h: 482 }, { x: 50, y: 668, w: 677, h: 482 }, { x: 743, y: 668, w: 677, h: 482 }],
-        texts: [
-          { id: 'kicker', label: 'Dòng nhỏ', value: 'Còn gì vui hơn ?', x: 700, y: 70, size: 30, color: '#1a1a1a', ff: '"Dancing Script", cursive', weight: '600' },
-          { id: 'header', label: 'Dòng chính', value: 'Độc lập - Tự do', x: 700, y: 138, size: 56, fit: 1000, color: '#1a1a1a', ff: '"Dancing Script", cursive', weight: '700' },
-        ] },
-      { id: 'F-qk-maroon', name: 'Độc Lập – Đỏ Thẫm Hoa Văn', hidden: true, holiday: 'quockhanh', textGroup: 'qk-maroon', overlay: 'file:///C:/YoungBooth-Frames/F-qk-maroon.png', thumb: 'file:///C:/YoungBooth-Frames/F-qk-maroon-thumb.png', background: '#8e1717', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1535, y: 400 }] },
-        slots: [{ x: 40, y: 40, w: 670, h: 550, radius: 40 }, { x: 730, y: 40, w: 670, h: 550, radius: 40 }, { x: 40, y: 610, w: 670, h: 550, radius: 40 }, { x: 730, y: 610, w: 670, h: 550, radius: 40 }],
-        texts: [
-          { id: 'header', label: 'Khẩu hiệu', value: 'ĐỘC LẬP - TỰ DO', x: 1607, y: 96, size: 30, fit: 340, color: '#ffd21f', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'center' },
-        ] },
-      { id: 'F-qk-bronze', name: 'Không Gì Quý Hơn Độc Lập Tự Do', hidden: true, holiday: 'quockhanh', textGroup: 'qk-bronze', overlay: 'file:///C:/YoungBooth-Frames/F-qk-bronze.png', thumb: 'file:///C:/YoungBooth-Frames/F-qk-bronze-thumb.png', background: '#7b5e2d', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1556, y: 1020 }] },
-        slots: [{ x: 40, y: 40, w: 673, h: 553 }, { x: 727, y: 40, w: 673, h: 553 }, { x: 40, y: 607, w: 673, h: 553 }, { x: 727, y: 607, w: 673, h: 553 }],
-        texts: [
-          { id: 'kicker', label: 'Dòng 1', value: 'CHÀO MỪNG', x: 1607, y: 96, size: 18, color: '#f1d58a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '700', ls: 2 },
-          { id: 'header', label: 'Dòng 2', value: 'QUỐC KHÁNH', x: 1607, y: 130, size: 22, color: '#f1d58a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '700', ls: 2 },
-          { id: 'title', label: 'Dòng 3', value: 'VIỆT NAM', x: 1607, y: 172, size: 30, color: '#f1d58a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800' },
-          { id: 'badge', label: 'Số lớn', value: '2-9', x: 1607, y: 300, size: 100, color: '#f1d58a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800' },
-          { id: 'quote', label: 'Câu trích', value: '“Không có gì quý hơn độc lập, tự do.”', x: 1607, y: 420, size: 30, w: 330, lh: 40, color: '#f1d58a', ff: '"YB Script", "Dancing Script", cursive' },
-        ] },
-      { id: 'F-qk-airmail', name: 'Thư Bưu Chính 2/9 (3 ảnh)', hidden: true, holiday: 'quockhanh', textGroup: 'qk-airmail', overlay: 'file:///C:/YoungBooth-Frames/F-qk-airmail.png', thumb: 'file:///C:/YoungBooth-Frames/F-qk-airmail-thumb.png', background: '#f3ece0', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1586, y: 990 }] },
-        slots: [{ x: 50, y: 50, w: 820, h: 530 }, { x: 890, y: 50, w: 820, h: 530 }, { x: 50, y: 610, w: 820, h: 530 }],
-        texts: [
-          { id: 'para1', label: 'Đoạn ngắn', value: '2/9 – Ngày Quốc khánh nước Việt Nam.', x: 1250, y: 670, size: 30, w: 480, lh: 40, color: '#c8252b', ff: '"Noto Serif", Georgia, serif', weight: '700', align: 'left' },
-          { id: 'para2', label: 'Đoạn dài', value: 'Chúc mừng ngày Quốc khánh 2/9 – cùng nhau lưu giữ khoảnh khắc tự hào.', x: 1250, y: 800, size: 26, w: 480, lh: 36, color: '#c8252b', ff: '"Noto Serif", Georgia, serif', weight: '700', align: 'left' },
-        ] },
-      { id: 'F-trungthu', name: 'Trung Thu', hidden: true, holiday: 'trungthu', textGroup: 'trungthu', overlay: 'file:///C:/YoungBooth-Frames/F-trungthu.png', thumb: 'file:///C:/YoungBooth-Frames/F-trungthu-thumb.png', background: '#4a2a9e', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1538, y: 290 }] },
-        slots: [{ x: 60, y: 60, w: 677, h: 537 }, { x: 743, y: 60, w: 677, h: 537 }, { x: 60, y: 603, w: 677, h: 537 }, { x: 743, y: 603, w: 677, h: 537 }],
-        texts: [
-          { id: 'title', label: 'Tiêu đề', value: 'Happy Mid Autumn', x: 1610, y: 190, size: 44, fit: 330, color: '#ffffff', ff: '"Baloo 2", "Be Vietnam Pro", sans-serif', weight: '700' },
-        ] },
-      { id: 'F-cosmos', name: 'Cosmos – Lưới', textGroup: 'cosmos', overlay: 'file:///C:/YoungBooth-Frames/F-cosmos.png', thumb: 'file:///C:/YoungBooth-Frames/F-cosmos-thumb.png', background: '#f4f3f1', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1600, y: 1000 }] },
-        slots: [{ x: 40, y: 40, w: 672, h: 552, radius: 36 }, { x: 728, y: 40, w: 672, h: 552, radius: 36 }, { x: 40, y: 608, w: 672, h: 552, radius: 36 }, { x: 728, y: 608, w: 672, h: 552, radius: 36 }],
-        texts: [
-          { id: 'line1', label: 'Tiêu đề dòng 1', value: 'Khoảnh khắc', x: 1440, y: 170, size: 66, fit: 320, color: '#111111', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'left' },
-          { id: 'line2', label: 'Tiêu đề dòng 2', value: 'có cá tính', x: 1440, y: 246, size: 66, fit: 320, color: '#111111', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'left' },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', x: 1490, y: 915, size: 22, fit: 210, color: '#111111', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '600', align: 'left' },
-        ] },
-      { id: 'F-tet-truong', name: 'Tết Trường – Đỏ Son', hidden: true, holiday: 'truong', textGroup: 'truong', overlay: 'file:///C:/YoungBooth-Frames/F-tet-truong.png', thumb: 'file:///C:/YoungBooth-Frames/F-tet-truong-thumb.png', background: '#a3192b', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1616, y: 1030 }] },
-        slots: [{ x: 50, y: 150, w: 645, h: 485 }, { x: 725, y: 150, w: 645, h: 485 }, { x: 50, y: 665, w: 645, h: 485 }, { x: 725, y: 665, w: 645, h: 485 }],
-        texts: [
-          { id: 'school', label: 'Tên trường', value: 'TRƯỜNG THPT YOUNG BOOTH', x: 1484, y: 348, size: 29, fit: 270, color: '#1f4fa3', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', align: 'left' },
-          { id: 'khoa', label: 'Khóa', value: 'Khóa 2023 – 2026', x: 1484, y: 377, size: 20, fit: 270, color: '#b3202e', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '600', align: 'left' },
-          { id: 'nam', label: 'Năm', value: '2026', x: 56, y: 124, size: 100, color: '#f5c443', ff: '"Baloo 2", "Be Vietnam Pro", sans-serif', weight: '800', align: 'left', stroke: '#4a0c14', strokeW: 8, rotate: -6 },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', x: 1388, y: 1160, size: 22, color: '#f7d98a', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '600', ls: 3, align: 'left' },
-          { id: 'slogan', label: 'Khẩu hiệu lớn (thay Photo Time)', value: 'THANH XUÂN', x: 1388, y: 560, size: 60, fit: 380, color: '#fcd9c4', ff: 'Oswald, "Be Vietnam Pro", sans-serif', weight: '600', ls: 4, align: 'left' },
-        ] },
+      { id: 'F-default', name: 'Pastel Hàn Quốc', std: 'F', textGroup: 'chung', background: '#fbf3e9', ink: '#d86a8a', thumb: 'file:///C:/YoungBooth-Frames/std/F-default-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'F-crystal-white', name: 'Pha Lê Trắng', std: 'F', textGroup: 'chung', background: '#ffffff', ink: '#3b2d4f', overlay: 'file:///C:/YoungBooth-Frames/std/F-crystal-white.png', thumb: 'file:///C:/YoungBooth-Frames/std/F-crystal-white-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'F-crystal-pink', name: 'Pha Lê Hồng', std: 'F', textGroup: 'chung', background: '#ffffff', ink: '#8c4a5a', overlay: 'file:///C:/YoungBooth-Frames/std/F-crystal-pink.png', thumb: 'file:///C:/YoungBooth-Frames/std/F-crystal-pink-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'F-black-stars', name: 'Ngôi Sao Đen', std: 'F', textGroup: 'chung', background: '#ffffff', ink: '#3b2d4f', overlay: 'file:///C:/YoungBooth-Frames/std/F-black-stars.png', thumb: 'file:///C:/YoungBooth-Frames/std/F-black-stars-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'F-black-stars-dense', name: 'Ngôi Sao Dày', std: 'F', textGroup: 'chung', background: '#ffffff', ink: '#3b2d4f', overlay: 'file:///C:/YoungBooth-Frames/std/F-black-stars-dense.png', thumb: 'file:///C:/YoungBooth-Frames/std/F-black-stars-dense-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'F-gold-stars', name: 'Sao Kim Tuyến', std: 'F', textGroup: 'chung', background: '#ffffff', ink: '#3b2d4f', overlay: 'file:///C:/YoungBooth-Frames/std/F-gold-stars.png', thumb: 'file:///C:/YoungBooth-Frames/std/F-gold-stars-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'F-gold-stars-blush', name: 'Sao Kim Tuyến Hồng', std: 'F', textGroup: 'chung', background: '#fdeef0', ink: '#8c4a5a', overlay: 'file:///C:/YoungBooth-Frames/std/F-gold-stars-blush.png', thumb: 'file:///C:/YoungBooth-Frames/std/F-gold-stars-blush-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'F-night-sky', name: 'Bầu Trời Sao', std: 'F', textGroup: 'chung', background: '#0b0b0d', ink: '#f7d774', overlay: 'file:///C:/YoungBooth-Frames/std/F-night-sky.png', thumb: 'file:///C:/YoungBooth-Frames/std/F-night-sky-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'F-night-sky-violet', name: 'Bầu Trời Sao – Tím Đêm', std: 'F', textGroup: 'chung', background: '#140d2a', ink: '#e8ddf0', overlay: 'file:///C:/YoungBooth-Frames/std/F-night-sky-violet.png', thumb: 'file:///C:/YoungBooth-Frames/std/F-night-sky-violet-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'F-quoc-khanh', name: 'Quốc Khánh 02.09', std: 'F', hidden: true, holiday: 'quockhanh', textGroup: 'quockhanh', background: '#f8eedb', ink: '#d42a2a', overlay: 'file:///C:/YoungBooth-Frames/std/F-quoc-khanh.png', thumb: 'file:///C:/YoungBooth-Frames/std/F-quoc-khanh-thumb.png', texts: [{ id: 'title', label: 'Dòng chính', value: 'VIỆT NAM', role: 'title' }, { id: 'date', label: 'Ngày lễ', value: '02.09', role: 'sub' }] },
+      { id: 'F-qk-blue', name: 'Độc Lập – Xanh Nhạt', std: 'F', hidden: true, holiday: 'quockhanh', textGroup: 'qk-motto', background: '#d6e6f1', ink: '#1f2a44', overlay: 'file:///C:/YoungBooth-Frames/std/F-qk-blue.png', thumb: 'file:///C:/YoungBooth-Frames/std/F-qk-blue-thumb.png', texts: [{ id: 'header', label: 'Khẩu hiệu', value: 'ĐỘC LẬP — TỰ DO — HẠNH PHÚC', role: 'title' }, { id: 'title', label: 'Dòng phụ 1', value: 'VIỆT NAM', role: 'sub' }, { id: 'years', label: 'Dòng phụ 2', value: '1945 - 2026', role: 'sub' }] },
+      { id: 'F-qk-red-gloss', name: 'Độc Lập – Đỏ Bóng', std: 'F', hidden: true, holiday: 'quockhanh', textGroup: 'qk-motto', background: '#d7261e', ink: '#ffffff', overlay: 'file:///C:/YoungBooth-Frames/std/F-qk-red-gloss.png', thumb: 'file:///C:/YoungBooth-Frames/std/F-qk-red-gloss-thumb.png', texts: [{ id: 'header', label: 'Khẩu hiệu', value: 'ĐỘC LẬP — TỰ DO — HẠNH PHÚC', role: 'title' }, { id: 'title', label: 'Dòng phụ 1', value: 'VIỆT NAM', role: 'sub' }, { id: 'years', label: 'Dòng phụ 2', value: '1945 - 2026', role: 'sub' }] },
+      { id: 'F-qk-29', name: 'Quốc Khánh 2.9 – Đỏ Trắng', std: 'F', hidden: true, holiday: 'quockhanh', textGroup: 'qk-29', background: '#ffffff', ink: '#d42a2a', overlay: 'file:///C:/YoungBooth-Frames/std/F-qk-29.png', thumb: 'file:///C:/YoungBooth-Frames/std/F-qk-29-thumb.png', texts: [{ id: 'header', label: 'Dòng chính', value: 'MỪNG QUỐC KHÁNH', role: 'title' }, { id: 'badge', label: 'Số lớn', value: '2.9', role: 'sub' }, { id: 'footer', label: 'Dòng phụ', value: 'VIỆT NAM TỰ HÀO', role: 'sub' }] },
+      { id: 'F-qk-white-flags', name: 'Độc Lập – Trắng Cờ Hoa', std: 'F', hidden: true, holiday: 'quockhanh', textGroup: 'qk-white-flags', background: '#ffffff', ink: '#c8252b', overlay: 'file:///C:/YoungBooth-Frames/std/F-qk-white-flags.png', thumb: 'file:///C:/YoungBooth-Frames/std/F-qk-white-flags-thumb.png', texts: [{ id: 'header', label: 'Dòng chính', value: 'Độc lập - Tự do', role: 'title' }, { id: 'kicker', label: 'Dòng phụ', value: 'Còn gì vui hơn ?', role: 'sub' }] },
+      { id: 'F-qk-maroon', name: 'Độc Lập – Đỏ Thẫm Hoa Văn', std: 'F', hidden: true, holiday: 'quockhanh', textGroup: 'qk-maroon', background: '#8e1717', ink: '#ffd21f', overlay: 'file:///C:/YoungBooth-Frames/std/F-qk-maroon.png', thumb: 'file:///C:/YoungBooth-Frames/std/F-qk-maroon-thumb.png', texts: [{ id: 'header', label: 'Khẩu hiệu', value: 'ĐỘC LẬP - TỰ DO', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'F-qk-bronze', name: 'Không Gì Quý Hơn Độc Lập Tự Do', std: 'F', hidden: true, holiday: 'quockhanh', textGroup: 'qk-bronze', background: '#7b5e2d', ink: '#f1d58a', overlay: 'file:///C:/YoungBooth-Frames/std/F-qk-bronze.png', thumb: 'file:///C:/YoungBooth-Frames/std/F-qk-bronze-thumb.png', texts: [{ id: 'kicker', label: 'Dòng chính 1', value: 'CHÀO MỪNG', role: 'title' }, { id: 'header', label: 'Dòng chính 2', value: 'QUỐC KHÁNH', role: 'title' }, { id: 'title', label: 'Dòng chính 3', value: 'VIỆT NAM', role: 'title' }, { id: 'quote', label: 'Câu trích', value: '“Không có gì quý hơn độc lập, tự do.”', role: 'sub' }] },
+      { id: 'F-qk-airmail', name: 'Thư Bưu Chính 2/9', std: 'F', hidden: true, holiday: 'quockhanh', textGroup: 'qk-airmail', background: '#f3ece0', ink: '#c8252b', overlay: 'file:///C:/YoungBooth-Frames/std/F-qk-airmail.png', thumb: 'file:///C:/YoungBooth-Frames/std/F-qk-airmail-thumb.png', texts: [{ id: 'para1', label: 'Dòng chính', value: '2/9 – Ngày Quốc khánh', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'F-trungthu', name: 'Trung Thu', std: 'F', hidden: true, holiday: 'trungthu', textGroup: 'trungthu', background: '#4a2a9e', ink: '#ffffff', overlay: 'file:///C:/YoungBooth-Frames/std/F-trungthu.png', thumb: 'file:///C:/YoungBooth-Frames/std/F-trungthu-thumb.png', texts: [{ id: 'title', label: 'Dòng chính', value: 'Happy Mid Autumn', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'F-cosmos', name: 'Cosmos – Lưới', std: 'F', textGroup: 'cosmos', background: '#f4eefb', ink: '#3b2d4f', thumb: 'file:///C:/YoungBooth-Frames/std/F-cosmos-thumb.png', texts: [{ id: 'line1', label: 'Dòng chính – phần 1', value: 'Khoảnh khắc', role: 'title' }, { id: 'line2', label: 'Dòng chính – phần 2', value: 'có cá tính', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'F-tet-truong', name: 'Tết Trường – Đỏ Son', std: 'F', hidden: true, holiday: 'truong', textGroup: 'truong', background: '#a3192b', ink: '#f7d98a', overlay: 'file:///C:/YoungBooth-Frames/std/F-tet-truong.png', thumb: 'file:///C:/YoungBooth-Frames/std/F-tet-truong-thumb.png', texts: [{ id: 'school', label: 'Tên trường', value: 'TRƯỜNG THPT YOUNG BOOTH', role: 'title' }, { id: 'khoa', label: 'Khóa', value: 'Khóa 2023 – 2026', role: 'sub' }, { id: 'slogan', label: 'Khẩu hiệu', value: 'THANH XUÂN', role: 'sub' }] },
   ],
 };
 // Thư viện khung SỰ KIỆN (có thêm trường mode). Chỉ hiện trong Luồng sự kiện khi sự kiện đang chạy chọn khung đó.
 const EVENT_FRAMES = [
-      { id: 'EV-C-orientation', mode: 'C', name: 'Orientation Day', photos: 3, textGroup: 'event-orientation', overlay: 'file:///C:/YoungBooth-Frames/events/orientation/C-orientation.png', thumb: 'file:///C:/YoungBooth-Frames/events/orientation/C-orientation-thumb.png', background: '#3fb6e8', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, cut2inch: true, qr: { size: 110, label: false, at: [{ x: 448, y: 1648 }, { x: 1048, y: 1648 }] },
-        slots: [{ x: 36, y: 130, w: 528, h: 418 }, { x: 36, y: 566, w: 528, h: 418 }, { x: 36, y: 1002, w: 528, h: 418 }, { x: 636, y: 130, w: 528, h: 418 }, { x: 636, y: 566, w: 528, h: 418 }, { x: 636, y: 1002, w: 528, h: 418 }],
-        texts: [
-          { id: 'title', label: 'Tên sự kiện', value: 'ORIENTATION', xs: [330, 930], y: 1500, size: 52, color: '#ffffff', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', italic: true, stroke: '#1d3a8a', strokeW: 10, rotate: -6 },
-          { id: 'title2', label: 'Chữ phụ tên sự kiện', value: 'day', xs: [470, 1070], y: 1515, size: 36, color: '#ffffff', ff: '"Dancing Script", cursive', weight: '700', stroke: '#1d3a8a', strokeW: 8, rotate: -6 },
-          { id: 'tagline', label: 'Khẩu hiệu', value: 'Future Starts Here', xs: [320, 920], y: 1548, size: 22, color: '#ffffff', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '700', stroke: '#1d3a8a', strokeW: 6, rotate: -6 },
-        ] },
-      { id: 'EV-B-orientation', mode: 'B', name: 'Orientation Day', photos: 2, textGroup: 'event-orientation', overlay: 'file:///C:/YoungBooth-Frames/events/orientation/B-orientation.png', thumb: 'file:///C:/YoungBooth-Frames/events/orientation/B-orientation-thumb.png', background: '#3fb6e8', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1620, y: 1020 }] },
-        slots: [{ x: 40, y: 150, w: 850, h: 640 }, { x: 910, y: 150, w: 850, h: 640 }],
-        texts: [
-          { id: 'title', label: 'Tên sự kiện', value: 'ORIENTATION', x: 900, y: 990, size: 80, color: '#ffffff', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '800', italic: true, stroke: '#1d3a8a', strokeW: 10, rotate: -6 },
-          { id: 'title2', label: 'Chữ phụ tên sự kiện', value: 'day', x: 1130, y: 1008, size: 54, color: '#ffffff', ff: '"Dancing Script", cursive', weight: '700', stroke: '#1d3a8a', strokeW: 8, rotate: -6 },
-          { id: 'tagline', label: 'Khẩu hiệu', value: 'Future Starts Here', x: 890, y: 1050, size: 32, color: '#ffffff', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '700', stroke: '#1d3a8a', strokeW: 6, rotate: -6 },
-        ] },
-      { id: 'EV-A-cs-n1', mode: 'A', name: 'Cỏ Bốn Lá', photos: 1, textGroup: 'clover-sage', overlay: 'file:///C:/YoungBooth-Frames/events/co-bon-la/cs-n1.png', thumb: 'file:///C:/YoungBooth-Frames/events/co-bon-la/cs-n1-thumb.png', background: '#c3d1ba', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1636, y: 1036 }] },
-        slots: [{ x: 85, y: 63, w: 1630, h: 910, radius: 40 }],
-        texts: [
-          { id: 'line1', label: 'Dòng chữ trên', value: 'Yêu Thương', x: 840, y: 1090, size: 64, fit: 620, color: '#ffffff', ff: '"YB Serif", Georgia, serif', weight: '600', align: 'right' },
-          { id: 'sep', label: 'Ký tự nối', value: '+', x: 900, y: 1088, size: 44, color: '#ffffff', ff: '"YB Serif", Georgia, serif', weight: '600' },
-          { id: 'line2', label: 'Dòng chữ dưới', value: 'Hạnh Phúc', x: 960, y: 1090, size: 64, fit: 620, color: '#ffffff', ff: '"YB Serif", Georgia, serif', weight: '600', align: 'left' },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', x: 900, y: 1140, size: 22, color: '#f2f6ef', ff: '"YB Serif", Georgia, serif', weight: '600', ls: 2 },
-        ] },
-      { id: 'EV-B-rv-d2', mode: 'B', name: 'Đỏ Rượu Vang – 2 ảnh', photos: 2, textGroup: 'rv', overlay: 'file:///C:/YoungBooth-Frames/events/ruou-vang/rv-d2.png', thumb: 'file:///C:/YoungBooth-Frames/events/ruou-vang/rv-d2-thumb.png', background: '#6e0b16', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1620, y: 1020 }] },
-        slots: [{ x: 40, y: 40, w: 850, h: 660, radius: 12 }, { x: 910, y: 40, w: 850, h: 660, radius: 12 }],
-        texts: [
-          { id: 'line1', label: 'Chữ bên trái trái tim', value: 'Love', x: 860, y: 830, size: 72, fit: 360, color: '#f5efe6', ff: '"YB Script", "Dancing Script", cursive', align: 'right' },
-          { id: 'line2', label: 'Chữ bên phải trái tim', value: 'Forever', x: 940, y: 830, size: 72, fit: 360, color: '#f5efe6', ff: '"YB Script", "Dancing Script", cursive', align: 'left' },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', x: 900, y: 884, size: 22, color: '#f5efe6', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '500', ls: 3 },
-          { id: 'thanks', label: 'Lời cảm ơn', value: 'Thank You', x: 900, y: 940, size: 34, color: '#f5efe6', ff: '"YB Script", "Dancing Script", cursive' },
-        ] },
-      { id: 'EV-A-rv-n1', mode: 'A', name: 'Đỏ Rượu Vang – 1 ảnh', photos: 1, textGroup: 'rv', overlay: 'file:///C:/YoungBooth-Frames/events/ruou-vang/rv-n1.png', thumb: 'file:///C:/YoungBooth-Frames/events/ruou-vang/rv-n1-thumb.png', background: '#6e0b16', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1620, y: 1020 }] },
-        slots: [{ x: 40, y: 40, w: 1720, h: 900, radius: 14 }],
-        texts: [
-          { id: 'line1', label: 'Chữ bên trái trái tim', value: 'Love', x: 860, y: 1050, size: 80, fit: 380, color: '#f5efe6', ff: '"YB Script", "Dancing Script", cursive', align: 'right' },
-          { id: 'line2', label: 'Chữ bên phải trái tim', value: 'Forever', x: 940, y: 1050, size: 80, fit: 380, color: '#f5efe6', ff: '"YB Script", "Dancing Script", cursive', align: 'left' },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', x: 900, y: 1108, size: 24, color: '#f5efe6', ff: '"Be Vietnam Pro", Arial, sans-serif', weight: '500', ls: 3 },
-          { id: 'thanks', label: 'Lời cảm ơn', value: 'Thank You', x: 900, y: 1162, size: 36, color: '#f5efe6', ff: '"YB Script", "Dancing Script", cursive' },
-        ] },
-      { id: 'EV-A-lc-n1', mode: 'A', name: 'Chanh Vàng', photos: 1, textGroup: 'lc', overlay: 'file:///C:/YoungBooth-Frames/events/chanh-vang/lc-n1.png', thumb: 'file:///C:/YoungBooth-Frames/events/chanh-vang/lc-n1-thumb.png', background: '#fffdf7', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1620, y: 1020 }] },
-        slots: [{ x: 42, y: 42, w: 1716, h: 860 }],
-        texts: [
-          { id: 'mono', label: 'Chữ trong vòng lá (vd chữ cái đầu)', value: 'Love', x: 900, y: 1054, size: 54, fit: 172.8, color: '#7a5a1e', ff: '"YB Serif", Georgia, serif', weight: '700' },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', x: 900, y: 1098, size: 18, color: '#7a5a1e', ff: '"YB Serif", Georgia, serif', weight: '600', ls: 2 },
-        ] },
-      { id: 'EV-F-lc-n3', mode: 'F', name: 'Chanh Vàng – 3 ảnh', photos: 3, textGroup: 'lc', overlay: 'file:///C:/YoungBooth-Frames/events/chanh-vang/lc-n3.png', thumb: 'file:///C:/YoungBooth-Frames/events/chanh-vang/lc-n3-thumb.png', background: '#fffdf7', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1600, y: 410 }] },
-        slots: [{ x: 40, y: 40, w: 850, h: 550 }, { x: 40, y: 610, w: 850, h: 550 }, { x: 910, y: 610, w: 850, h: 550 }],
-        texts: [
-          { id: 'mono', label: 'Chữ trong vòng lá (vd chữ cái đầu)', value: 'Love', x: 1300, y: 322, size: 112, fit: 358.4, color: '#7a5a1e', ff: '"YB Serif", Georgia, serif', weight: '700' },
-          { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', x: 1300, y: 404, size: 30, color: '#7a5a1e', ff: '"YB Serif", Georgia, serif', weight: '600', ls: 2 },
-        ] },
-      { id: 'EV-A-bc-d1', mode: 'A', name: 'Báo Cũ – The Daily', photos: 1, textGroup: 'bc', overlay: 'file:///C:/YoungBooth-Frames/events/bao-cu/bc-d1.png', thumb: 'file:///C:/YoungBooth-Frames/events/bao-cu/bc-d1-thumb.png', background: '#cfc4a5', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1474, y: 230 }] },
-        slots: [{ x: 60, y: 150, w: 1220, h: 900 }],
-        texts: [
-          { id: 'dateline', label: 'Dòng ngày kiểu báo', value: 'Ấn bản đặc biệt', x: 1366, y: 130, size: 22, fit: 360, color: '#4e4434', ff: '"Noto Serif", Georgia, serif', align: 'left' },
-        ] },
-      { id: 'EV-B-pl-n2', mode: 'B', name: 'Polaroid Băng Dính', photos: 2, textGroup: 'pl', overlay: 'file:///C:/YoungBooth-Frames/events/polaroid/pl-n2.png', thumb: 'file:///C:/YoungBooth-Frames/events/polaroid/pl-n2-thumb.png', background: '#ffffff', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 700, y: 880 }, { x: 1582, y: 880 }] },
-        slots: [{ x: 99, y: 213, w: 720, h: 540 }, { x: 981, y: 213, w: 720, h: 540 }],
-        texts: [
-          { id: 'caption', label: 'Chữ dưới ảnh Polaroid', value: 'Young Booth', xs: [400, 1282], y: 930, size: 62, fit: 520, color: '#8c8680', ff: '"YB Script", "Dancing Script", cursive' },
-        ] },
-      { id: 'EV-A-sv-n1', mode: 'A', name: 'Sao Vàng Nền Đen', photos: 1, overlay: 'file:///C:/YoungBooth-Frames/events/sao-vang/sv-n1.png', thumb: 'file:///C:/YoungBooth-Frames/events/sao-vang/sv-n1-thumb.png', background: '#0b0b0b', logo: null, showBrand: false, canvas: { w: 1800, h: 1200 }, qr: { size: 120, label: false, at: [{ x: 1636, y: 1036 }] },
-        slots: [{ x: 180, y: 120, w: 1440, h: 960, radius: 125 }],
-        texts: [] },
-      { id: 'EV-B-ht-d2', mode: 'B', name: 'Cưới Hoa Trắng – 2 ảnh dọc', photos: 2, textGroup: 'ht', overlay: 'file:///C:/YoungBooth-Frames/events/hoa-trang/ht-d2.png', thumb: 'file:///C:/YoungBooth-Frames/events/hoa-trang/ht-d2-thumb.png', background: '#f6f1e6', logo: null, showBrand: false, canvas: { w: 1200, h: 1800 }, noRotate: false, qr: { size: 120, label: false, at: [{ x: 1012, y: 1482 }] },
-        slots: [{ x: 45, y: 95, w: 1110, h: 640 }, { x: 45, y: 765, w: 1110, h: 640 }],
-        texts: [
-          { id: 'dd', label: 'Ngày (2 số)', value: '20', x: 150, y: 1520, size: 58, color: '#3f5446', ff: '"Cormorant Garamond", "YB Serif", Georgia, serif', weight: '600' },
-          { id: 'mm', label: 'Tháng (2 số)', value: '09', x: 150, y: 1608, size: 58, color: '#3f5446', ff: '"Cormorant Garamond", "YB Serif", Georgia, serif', weight: '600' },
-          { id: 'yy', label: 'Năm (2 số)', value: '26', x: 150, y: 1696, size: 58, color: '#3f5446', ff: '"Cormorant Garamond", "YB Serif", Georgia, serif', weight: '600' },
-          { id: 'name1', label: 'Tên chú rể', value: 'MINH VIỆT', x: 560, y: 1580, size: 58, fit: 300, color: '#3f5446', ff: '"Cormorant Garamond", "YB Serif", Georgia, serif', weight: '600', ls: 2, align: 'right' },
-          { id: 'conn', label: 'Chữ nối 2 tên', value: 'and', x: 618, y: 1582, size: 70, color: '#3f5446', ff: '"Great Vibes", "YB Script", cursive' },
-          { id: 'name2', label: 'Tên cô dâu', value: 'HÀ VY', x: 676, y: 1580, size: 58, fit: 300, color: '#3f5446', ff: '"Cormorant Garamond", "YB Serif", Georgia, serif', weight: '600', ls: 2, align: 'left' },
-          { id: 'thanks', label: 'Lời cảm ơn', value: 'Thank you for being part of our special day', x: 618, y: 1648, size: 32, fit: 640, color: '#5d6b5f', ff: '"Cormorant Garamond", "YB Serif", Georgia, serif', weight: '500', italic: true },
-        ] },
+      { id: 'EV-C-orientation', mode: 'C', name: 'Orientation Day', std: 'C', textGroup: 'event-orientation', background: '#3fb6e8', ink: '#ffffff', overlay: 'file:///C:/YoungBooth-Frames/std/events/orientation/C-orientation.png', thumb: 'file:///C:/YoungBooth-Frames/std/events/orientation/C-orientation-thumb.png', texts: [{ id: 'title', label: 'Tên sự kiện', value: 'ORIENTATION', role: 'title' }, { id: 'title2', label: 'Chữ phụ tên sự kiện', value: 'day', role: 'title' }, { id: 'tagline', label: 'Khẩu hiệu', value: 'Future Starts Here', role: 'sub' }] },
+      { id: 'EV-B-orientation', mode: 'B', name: 'Orientation Day', std: 'B', textGroup: 'event-orientation', background: '#3fb6e8', ink: '#ffffff', overlay: 'file:///C:/YoungBooth-Frames/std/events/orientation/B-orientation.png', thumb: 'file:///C:/YoungBooth-Frames/std/events/orientation/B-orientation-thumb.png', texts: [{ id: 'title', label: 'Tên sự kiện', value: 'ORIENTATION', role: 'title' }, { id: 'title2', label: 'Chữ phụ tên sự kiện', value: 'day', role: 'title' }, { id: 'tagline', label: 'Khẩu hiệu', value: 'Future Starts Here', role: 'sub' }] },
+      { id: 'EV-A-cs-n1', mode: 'A', name: 'Cỏ Bốn Lá', std: 'A', textGroup: 'clover-sage', background: '#c3d1ba', ink: '#3f5a36', overlay: 'file:///C:/YoungBooth-Frames/std/events/co-bon-la/cs-n1.png', thumb: 'file:///C:/YoungBooth-Frames/std/events/co-bon-la/cs-n1-thumb.png', texts: [{ id: 'line1', label: 'Chữ trước dấu nối', value: 'Yêu Thương', role: 'title' }, { id: 'sep', label: 'Ký tự nối', value: '+', role: 'title', conn: true }, { id: 'line2', label: 'Chữ sau dấu nối', value: 'Hạnh Phúc', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'EV-B-rv-d2', mode: 'B', name: 'Đỏ Rượu Vang – 2 ảnh', std: 'B', textGroup: 'rv', background: '#6e0b16', ink: '#f5efe6', thumb: 'file:///C:/YoungBooth-Frames/std/events/ruou-vang/rv-d2-thumb.png', texts: [{ id: 'line1', label: 'Chữ 1', value: 'Love', role: 'title' }, { id: 'line2', label: 'Chữ 2', value: 'Forever', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }, { id: 'thanks', label: 'Lời cảm ơn', value: 'Thank You', role: 'sub' }] },
+      { id: 'EV-A-rv-n1', mode: 'A', name: 'Đỏ Rượu Vang – 1 ảnh', std: 'A', textGroup: 'rv', background: '#6e0b16', ink: '#f5efe6', thumb: 'file:///C:/YoungBooth-Frames/std/events/ruou-vang/rv-n1-thumb.png', texts: [{ id: 'line1', label: 'Chữ 1', value: 'Love', role: 'title' }, { id: 'line2', label: 'Chữ 2', value: 'Forever', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }, { id: 'thanks', label: 'Lời cảm ơn', value: 'Thank You', role: 'sub' }] },
+      { id: 'EV-A-lc-n1', mode: 'A', name: 'Chanh Vàng', std: 'A', textGroup: 'lc', background: '#fffdf7', ink: '#7a5a1e', overlay: 'file:///C:/YoungBooth-Frames/std/events/chanh-vang/lc-n1.png', thumb: 'file:///C:/YoungBooth-Frames/std/events/chanh-vang/lc-n1-thumb.png', texts: [{ id: 'mono', label: 'Dòng chính (vd chữ cái đầu)', value: 'Love', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'EV-F-lc-n3', mode: 'F', name: 'Chanh Vàng – 4 ảnh', std: 'F', textGroup: 'lc', background: '#fffdf7', ink: '#7a5a1e', overlay: 'file:///C:/YoungBooth-Frames/std/events/chanh-vang/lc-n3.png', thumb: 'file:///C:/YoungBooth-Frames/std/events/chanh-vang/lc-n3-thumb.png', texts: [{ id: 'mono', label: 'Dòng chính (vd chữ cái đầu)', value: 'Love', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'EV-A-bc-d1', mode: 'A', name: 'Báo Cũ – The Daily', std: 'A', textGroup: 'bc', background: '#efe7d3', ink: '#4e4434', thumb: 'file:///C:/YoungBooth-Frames/std/events/bao-cu/bc-d1-thumb.png', texts: [{ id: 'title', label: 'Tên báo', value: 'THE DAILY', role: 'title' }, { id: 'dateline', label: 'Dòng phụ', value: 'Ấn bản đặc biệt', role: 'sub' }] },
+      { id: 'EV-B-pl-n2', mode: 'B', name: 'Polaroid Băng Dính', std: 'B', textGroup: 'pl', background: '#ffffff', ink: '#8c8680', thumb: 'file:///C:/YoungBooth-Frames/std/events/polaroid/pl-n2-thumb.png', texts: [{ id: 'caption', label: 'Dòng chính', value: 'Young Booth', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'EV-A-sv-n1', mode: 'A', name: 'Sao Vàng Nền Đen', std: 'A', textGroup: 'chung', background: '#0b0b0b', ink: '#f2c94c', overlay: 'file:///C:/YoungBooth-Frames/std/events/sao-vang/sv-n1.png', thumb: 'file:///C:/YoungBooth-Frames/std/events/sao-vang/sv-n1-thumb.png', texts: [{ id: 'title', label: 'Dòng chính (trống = tên khung)', value: '', role: 'title' }, { id: 'date', label: 'Dòng phụ: ngày (trống = hôm nay)', value: '', role: 'sub' }] },
+      { id: 'EV-B-ht-d2', mode: 'B', name: 'Cưới Hoa Trắng – 2 ảnh dọc', std: 'B', textGroup: 'ht', background: '#f6f1e6', ink: '#3f5446', thumb: 'file:///C:/YoungBooth-Frames/std/events/hoa-trang/ht-d2-thumb.png', texts: [{ id: 'name1', label: 'Tên chú rể', value: 'MINH VIỆT', role: 'title' }, { id: 'conn', label: 'Chữ nối 2 tên', value: '&', role: 'title', conn: true }, { id: 'name2', label: 'Tên cô dâu', value: 'HÀ VY', role: 'title' }, { id: 'dd', label: 'Ngày (2 số)', value: '20', role: 'sub' }, { id: 'mm', label: 'Tháng (2 số)', value: '09', role: 'sub', sep: '.' }, { id: 'yy', label: 'Năm (2 số)', value: '26', role: 'sub', sep: '.' }, { id: 'thanks', label: 'Lời cảm ơn', value: 'Thank you for being part of our special day', role: 'sub' }] },
+      { id: 'EV-A-nc-n1', mode: 'A', name: 'Cưới Nơ Cherry – 1 ảnh', std: 'A', textGroup: 'nc', background: '#f8f2e7', ink: '#7a1e22', thumb: 'file:///C:/YoungBooth-Frames/std/events/no-cherry/nc-n1-thumb.png', texts: [{ id: 'name1', label: 'Tên thứ nhất', value: 'Kim Ngân', role: 'title' }, { id: 'conn', label: 'Chữ nối 2 tên', value: '&', role: 'title', conn: true }, { id: 'name2', label: 'Tên thứ hai', value: 'Khắc Bình', role: 'title' }, { id: 'date', label: 'Ngày (trống = hôm nay)', value: '04.07.2026', role: 'sub' }] },
 ];
 const FRAME_TEXT_GROUPS = {
-  'std-white': 'Khung Save The Date (Nhật Ký · Chia Đôi · Ngọt Ngào)',
-  'clover-sage': 'Khung Cỏ Bốn Lá (Khoảnh Khắc · Nhật Ký)',
+  'chung': 'Khung thường (không có nhóm chữ riêng) (Khoảnh Khắc · Ngọt Ngào · Nhật Ký · Dịu Dàng)',
+  'std-white': 'Khung Save The Date (Nhật Ký · Ngọt Ngào)',
+  'clover-sage': 'Khung Cỏ Bốn Lá (Nhật Ký · Khoảnh Khắc)',
   'event-orientation': 'Khung Orientation Day (khung sự kiện)',
   'quockhanh': 'Khung Quốc Khánh 02.09 (Nhật Ký · Dịu Dàng)',
   'qk-motto': 'Khung Độc Lập (Xanh Nhạt · Đỏ Bóng) (Nhật Ký · Dịu Dàng)',
@@ -423,11 +118,14 @@ const FRAME_TEXT_GROUPS = {
   'bc': 'Khung Báo Cũ (khung sự kiện)',
   'pl': 'Khung Polaroid (khung sự kiện)',
   'ht': 'Khung Cưới Hoa Trắng (khung sự kiện)',
+  'nc': 'Khung Cưới Nơ Cherry (khung sự kiện)',
   'cosmos': 'Khung Cosmos (Khoảnh Khắc · Nhật Ký · Dịu Dàng)',
   'music': 'Khung Music Player (Khoảnh Khắc)',
   'polaroid-love': 'Khung Polaroid Giấy Cũ (Khoảnh Khắc)',
-  'truong': 'Khung Trường cấp 3 (Khoảnh Khắc · Nhật Ký · Chia Đôi · Ngọt Ngào · Dịu Dàng)',
+  'truong': 'Khung Trường cấp 3 (Nhật Ký · Khoảnh Khắc · Ngọt Ngào · Dịu Dàng)',
 };
+// Chia Đôi đã gộp vào bản in chuẩn của Ngọt Ngào (tờ dọc) → id khung cũ trỏ sang khung mới.
+const STD_ALIASES = { 'D-default': 'B-scrapbook', 'D-std-white': 'B-std-white', 'D-tet-truong': 'B-tet-truong' };
 // ==== HẾT KHUNG MỚI (tự sinh)
 
 // Khung đã bỏ (28/10/2026: mọi khung tờ ngang + ảnh ngang, Nhật Ký giữ dải dọc) → id thay thế.
@@ -441,7 +139,15 @@ const FRAME_ALIASES = {
   'EV-A-cs-d1': 'EV-A-cs-n1',
   'EV-A-rv-d1': 'EV-A-rv-n1',
   'EV-A-lc-d1': 'EV-A-lc-n1',
+  ...STD_ALIASES,
 };
+
+// Giá trị bản in chuẩn của 1 kiểu chụp (khung mặc định frames[0] cũng là khung chuẩn, nên đây chỉ để vẽ khung nét đứt
+// ở màn Chụp và cho đoạn code đọc thẳng m.slots / m.canvas).
+function stdMode(kind) {
+  const L = PRINT_STD.layouts[kind];
+  return { canvas: L.canvas, slots: L.slots, background: '#ffffff', showBrand: false, texts: [] };
+}
 
 const BOOTH_CONFIG = {
   brand: {
@@ -610,183 +316,32 @@ const BOOTH_CONFIG = {
   ],
 
   // Kiểu chụp.
-  //  captureCount = số ảnh CHỤP; select = số ảnh user CHỌN để ghép; layout = cách ghép khung.
-  //  (captureCount > select → hiện màn hình chọn ảnh sau khi chụp)
-  // Bộ layout chuẩn photobooth (4×6" và 2×6"). cols×rows = số ô ảnh.
-  // captureCount = select = số ô → chụp đúng số ô, không có bước chọn.
-  // Mỗi Layout = 1 KHUNG ĐẸP thiết kế sẵn (PNG ngoài ở C:\YoungBooth-Frames).
-  // PNG phải 1200×1800, CHỪA TRONG SUỐT đúng các ô ảnh (slots); đổi khung = thay PNG, không build lại.
+  //  captureCount = số ảnh CHỤP; select = số ảnh user CHỌN để ghép (captureCount > select → hiện màn hình chọn ảnh).
+  // BẢN IN CHUẨN (YoungBooth_UI_Redesign_Spec.md mục 6): mọi khung của 1 kiểu chung 1 bố cục — ô ảnh 3:2,
+  // dải dưới logo · chữ · QR. Toạ độ ở PRINT_STD.layouts (sinh bởi scripts/print_std.py), khung chỉ góp màu + PNG hoạ tiết.
+  // frames[0] = khung mặc định. Thêm khung: xem mục 14 của spec.
   modes: [
-    // Layout A — Khoảnh Khắc: GALLERY sang trọng (nền navy nhung, 2 lớp viền vàng đồng, góc art-deco).
-    // Tờ 6×4 NGANG: ảnh ngang bên trái, cột phải logo + chữ + QR. Khung: make_a() — slots PHẢI khớp SLOTS['A'].
+    // Khoảnh Khắc: tờ 6×4 ngang, 1 ảnh lớn + dải dưới.
     { id: 'A', name: 'Khoảnh Khắc', icon: '🖼️', desc: '6×4" · 1 ảnh (ngang)', kind: 'photo',
-      captureCount: 1, select: 1,
-      canvas: { w: 1800, h: 1200 },
-      background: '#1C2541',
-      paper: '6x4', noRotate: true,
-      slots: [
-        { x: 70, y: 120, w: 1290, h: 960, radius: 0 },
-      ],
-      overlay: 'file:///C:/YoungBooth-Frames/grid1-dark.png',
-      // Khung cho nút "Chọn khung" ở màn kết quả. frames[0] = khung mặc định (giá trị của chính kiểu chụp này).
-      // Thêm khung: 1 phần tử { id, name, overlay, … } (xem FRAMES_GUIDE.md).
-      frames: [
-        { id: 'A-default', name: 'Gallery Navy' },
-        ...FRAME_SETS.A,   // khung mới (tự sinh ở đầu file)
-      ],
-      showBrand: false,
-      qr: { xs: [1505], y: 900, width: 150, label: '' },   // QR cuối cột phải, đáy ngang đáy ảnh
-      // Logo đầu cột phải (thay file C:\YoungBooth-Frames\logo.png để đổi logo).
-      logo: { src: 'file:///C:/YoungBooth-Frames/logo.png', xs: [1580], y: 140, h: 74 },
-      texts: [
-        { id: 'brand', label: 'Chữ thương hiệu', value: 'YoungBooth',
-          x: 1580, y: 410, size: 62, fit: 340, color: '#C9A961', ff: '"Segoe Script", cursive', weight: '700' },
-        { id: 'date', label: 'Ngày', value: '',
-          x: 1580, y: 474, size: 22, color: '#E8E1D3', ff: 'Arial, sans-serif', weight: '600', ls: 8 },
-        { id: 'qrhint', label: 'Dòng hướng dẫn QR', value: 'Quét QR lấy ảnh + GIF · lưu 3 ngày',
-          x: 1580, y: 870, size: 16, fit: 340, color: 'rgba(232,225,211,0.75)', ff: 'Arial, sans-serif', weight: '600' },
-      ],
-    },
-
-    // Layout B — Ngọt Ngào: giấy 6×4 NGANG, 2 tấm cắt đôi ở x=900 (mỗi tấm hoàn chỉnh: viền ren riêng).
-    // Mỗi tấm: logo + 1 ảnh bo góc + hoa hồng + "YoungBooth" (script) + ngày + QR. Khổ 6×4 ngang → noRotate.
-    // Khung: make_b() trong scripts/make-frames.py — slots PHẢI khớp SLOTS['B'].
-    { id: 'B', name: 'Ngọt Ngào', icon: '💞', desc: '6×4" · 2 ảnh (ngang)', kind: 'photo',
-      captureCount: 2, select: 2,
-      canvas: { w: 1800, h: 1200 },
-      background: '#FBF1EE',
-      paper: '6x4',
-      noRotate: true,
-      slots: [
-        { x: 60, y: 150, w: 780, h: 585, radius: 24 },
-        { x: 960, y: 150, w: 780, h: 585, radius: 24 },
-      ],
-      overlay: 'file:///C:/YoungBooth-Frames/wedding-4x6.png',
-      // Khung cho nút "Chọn khung" ở màn kết quả. frames[0] = khung mặc định (giá trị của chính kiểu chụp này).
-      // Thêm khung: 1 phần tử { id, name, overlay, … } (xem FRAMES_GUIDE.md).
-      frames: [
-        { id: 'B-default', name: 'Ngọt Ngào Hồng' },
-        ...FRAME_SETS.B,   // khung mới (tự sinh ở đầu file)
-      ],
-      showBrand: false,
-      qr: { xs: [387, 1287], y: 975, width: 126, label: '' },   // mỗi tấm 1 QR, giữa tấm dưới chữ
-      logo: { src: 'file:///C:/YoungBooth-Frames/logo.png', xs: [450, 1350], y: 58, h: 66 },
-      texts: [
-        { id: 'name', label: 'Chữ dưới ảnh (2 bên)', value: 'YoungBooth',
-          xs: [450, 1350], y: 840, size: 58, color: '#8C4A5A', ff: '"Segoe Script", "Brush Script MT", cursive', weight: '700' },
-        { id: 'date', label: 'Ngày (2 bên)', value: '',
-          xs: [450, 1350], y: 898, size: 22, color: '#8C4A5A', ff: '"Palatino Linotype", Cambria, serif', ls: 5 },
-        { id: 'qrhint', label: 'Dòng hướng dẫn QR (2 bên)', value: 'Quét QR lấy ảnh + GIF · lưu 3 ngày',
-          xs: [450, 1350], y: 936, size: 17, color: 'rgba(140,74,90,0.8)', ff: '"Palatino Linotype", Cambria, serif', italic: true },
-      ],
-    },
-
-    // Layout C — Nhật Ký: dải 2×6 phong cách chocolate. DẢI ĐÔI trên tờ 4×6 dọc, cắt đôi ở x=600.
-    // 8 slots = 4 trái + 4 phải; chụp 6 → khách chọn 4; cột phải lặp lại (i % 4).
-    // Toạ độ PHẢI khớp SLOTS['YB'] trong scripts/make-frames.py. Mỗi dải 1 QR riêng ở footer.
-    // Khung cũ (nền trắng viền navy) vẫn còn file grid6-navy.png nếu cần quay lại.
+      captureCount: 1, select: 1, paper: '6x4', noRotate: true, ...stdMode('A'),
+      frames: FRAME_SETS.A },
+    // Ngọt Ngào: tờ 4×6 DỌC (không cắt), ảnh 1 trên, ảnh 2 dưới + dải dưới. Máy in tự xoay theo driver.
+    { id: 'B', name: 'Ngọt Ngào', icon: '💞', desc: '4×6" · 2 ảnh (dọc)', kind: 'photo',
+      captureCount: 2, select: 2, paper: '4x6', noRotate: false, ...stdMode('B'),
+      frames: FRAME_SETS.B },
+    // Nhật Ký: 2 dải 2×6 giống nhau trên tờ 4×6 dọc, cắt ở x=600 (máy in 2inch cut). Chụp 6 → chọn 4; dải phải lặp (i % 4).
     { id: 'C', name: 'Nhật Ký', icon: '🍫', desc: '2×6" · 4 ảnh (2 dải)', kind: 'photo',
-      captureCount: 6, select: 4,
-      stripCut: true,
-      canvas: { w: 1200, h: 1800 },
-      background: '#F3EBDD',
-      slots: [
-        { x: 50, y: 112, w: 500, h: 330, radius: 14 },
-        { x: 50, y: 468, w: 500, h: 330, radius: 14 },
-        { x: 50, y: 824, w: 500, h: 330, radius: 14 },
-        { x: 50, y: 1180, w: 500, h: 330, radius: 14 },
-        { x: 650, y: 112, w: 500, h: 330, radius: 14 },
-        { x: 650, y: 468, w: 500, h: 330, radius: 14 },
-        { x: 650, y: 824, w: 500, h: 330, radius: 14 },
-        { x: 650, y: 1180, w: 500, h: 330, radius: 14 },
-      ],
-      overlay: 'file:///C:/YoungBooth-Frames/youngbooth-strip.png',
-      // Khung cho nút "Chọn khung" ở màn kết quả. frames[0] = khung mặc định (giá trị của chính kiểu chụp này).
-      // Thêm khung: 1 phần tử { id, name, overlay, … } (xem FRAMES_GUIDE.md).
-      frames: [
-        { id: 'C-default', name: 'Chocolate YoungBooth' },
-        ...FRAME_SETS.C,   // khung mới (tự sinh ở đầu file)
-      ],
-      showBrand: false,
-      qr: { xs: [378, 978], y: 1536, width: 150, label: '' },
-      texts: [
-        { id: 'brand', label: 'Chữ đầu dải (2 dải)', value: 'YoungBooth',
-          xs: [300, 900], y: 70, size: 30, color: '#F3EBDD', ff: '"Segoe Script", cursive', weight: '700' },
-        { id: 'title', label: 'Chữ lớn cuối dải (2 dải)', value: 'YoungBooth',
-          xs: [196, 796], y: 1620, size: 48, color: '#5A3A2E', color2: '#F2C230',
-          stroke: '#5A3A2E', strokeWidth: 6, rotate: -5,
-          ff: '"Segoe Print", "Comic Sans MS", cursive', weight: '700' },
-        { id: 'date', label: 'Ngày (2 dải)', value: '',
-          xs: [196, 796], y: 1686, size: 22, color: '#7A5A48', ff: 'Arial, sans-serif', weight: '600', ls: 3 },
-        { id: 'qrhint', label: 'Dòng hướng dẫn QR (2 dải)', value: 'Quét QR lấy ảnh + GIF · lưu 3 ngày',
-          xs: [196, 796], y: 1714, size: 15, color: '#7A5A48', ff: 'Arial, sans-serif', weight: '600' },
-      ],
-    },
-
-    // Layout D — Chia Đôi: SCRAPBOOK. Giấy 6×4 NGANG, 2 ảnh khác nhau, cắt đôi ở x=900 → 2 tấm 3×4" dọc
-    // (mỗi tấm lề trái = lề phải 100px, ảnh ngang 700×520). Canvas đã ngang nên KHÔNG xoay khi in (noRotate).
-    // Khung: make_d() trong scripts/make-frames.py — slots PHẢI khớp SLOTS['D'].
-    { id: 'D', name: 'Chia Đôi', icon: '✂️', desc: '6×4" · 2 ảnh → cắt 2 tấm 3×4', kind: 'photo',
-      captureCount: 2, select: 2,
-      canvas: { w: 1800, h: 1200 },
-      paper: '6x4', noRotate: true,
-      background: '#FAF6EF',
-      slots: [
-        { x: 100, y: 170, w: 700, h: 520, radius: 0 },
-        { x: 1000, y: 170, w: 700, h: 520, radius: 0 },
-      ],
-      overlay: 'file:///C:/YoungBooth-Frames/split2-ivory.png',
-      // Khung cho nút "Chọn khung" ở màn kết quả. frames[0] = khung mặc định (giá trị của chính kiểu chụp này).
-      // Thêm khung: 1 phần tử { id, name, overlay, … } (xem FRAMES_GUIDE.md).
-      frames: [
-        { id: 'D-default', name: 'Scrapbook' },
-        ...FRAME_SETS.D,   // khung mới (tự sinh ở đầu file)
-      ],
-      showBrand: false,
-      qr: { xs: [387, 1287], y: 975, width: 126, label: '' },   // mỗi tấm 1 QR, giữa tấm dưới chữ
-      logo: { src: 'file:///C:/YoungBooth-Frames/logo.png', xs: [450, 1350], y: 44, h: 56 },
-      texts: [
-        { id: 'title', label: 'Tiêu đề (2 tấm)', value: 'YoungBooth',
-          xs: [450, 1350], y: 850, size: 56, color: '#333333', ff: '"Ink Free", "Segoe Print", cursive' },
-        { id: 'date', label: 'Ngày (2 tấm)', value: '',
-          xs: [450, 1350], y: 902, size: 22, color: '#333333', ff: '"Ink Free", "Segoe Print", cursive', ls: 4 },
-        { id: 'qrhint', label: 'Dòng hướng dẫn QR (2 tấm)', value: 'Quét QR lấy ảnh + GIF · lưu 3 ngày',
-          xs: [450, 1350], y: 936, size: 17, color: '#333333', ff: '"Ink Free", "Segoe Print", cursive' },
-      ],
-    },
-
-    // Layout F — Dịu Dàng: PASTEL HÀN QUỐC (Life4Cuts). Lưới 2×2 ảnh bo góc 28, viền trắng 8px,
-    // sticker bế ở góc mỗi ảnh. Khung: make_f() trong scripts/make-frames.py — slots PHẢI khớp SLOTS['F'].
+      captureCount: 6, select: 4, stripCut: true, ...stdMode('C'),
+      frames: FRAME_SETS.C },
+    // Chia Đôi: ĐÃ BỎ khỏi bản in chuẩn (Ngọt Ngào giờ là tờ dọc). Giữ khai báo để cài đặt / sự kiện cũ có kiểu D
+    // tự gộp sang Ngọt Ngào (mergeInto); khung cũ D-* trỏ sang khung B-* qua STD_ALIASES.
+    { id: 'D', name: 'Chia Đôi', icon: '✂️', desc: 'Đã gộp vào Ngọt Ngào', kind: 'photo',
+      captureCount: 2, select: 2, mergeInto: 'B', ...stdMode('B'),
+      frames: [] },
+    // Dịu Dàng: tờ 6×4 ngang, lưới 2×2 + dải dưới.
     { id: 'F', name: 'Dịu Dàng', icon: '🎀', desc: '6×4" · 4 ảnh (ngang)', kind: 'photo',
-      captureCount: 4, select: 4,
-      canvas: { w: 1800, h: 1200 },
-      paper: '6x4', noRotate: true,
-      background: '#FBF3E9',
-      slots: [
-        { x: 70, y: 142, w: 600, h: 440, radius: 28 },
-        { x: 706, y: 142, w: 600, h: 440, radius: 28 },
-        { x: 70, y: 618, w: 600, h: 440, radius: 28 },
-        { x: 706, y: 618, w: 600, h: 440, radius: 28 },
-      ],
-      overlay: 'file:///C:/YoungBooth-Frames/grid4-charcoal.png',
-      // Khung cho nút "Chọn khung" ở màn kết quả. frames[0] = khung mặc định (giá trị của chính kiểu chụp này).
-      // Thêm khung: 1 phần tử { id, name, overlay, … } (xem FRAMES_GUIDE.md).
-      frames: [
-        { id: 'F-default', name: 'Pastel Hàn Quốc' },
-        ...FRAME_SETS.F,   // khung mới (tự sinh ở đầu file)
-      ],
-      showBrand: false,
-      qr: { xs: [1495], y: 920, width: 130, label: '' },   // QR cuối cột phải, đáy ngang đáy lưới ảnh
-      logo: { src: 'file:///C:/YoungBooth-Frames/logo.png', xs: [1560], y: 160, h: 74 },
-      texts: [
-        { id: 'brand', label: 'Chữ thương hiệu (footer)', value: 'YoungBooth',
-          x: 1560, y: 470, size: 58, fit: 360, color: '#D86A8A', ff: '"Nunito", "Quicksand", "Segoe UI", sans-serif', weight: '900' },
-        { id: 'date', label: 'Ngày', value: '',
-          x: 1560, y: 530, size: 24, color: '#A08A8F', ff: '"Nunito", "Quicksand", "Segoe UI", sans-serif', weight: '600', ls: 4 },
-        { id: 'qrhint', label: 'Dòng hướng dẫn QR', value: 'Quét QR lấy ảnh + GIF · lưu 3 ngày',
-          x: 1560, y: 885, size: 17, fit: 360, color: '#A08A8F', ff: '"Nunito", "Quicksand", "Segoe UI", sans-serif', weight: '600' },
-      ],
-    },
+      captureCount: 4, select: 4, paper: '6x4', noRotate: true, ...stdMode('F'),
+      frames: FRAME_SETS.F },
 
     // ---- Kiểu ĐỘNG: GIF / Boomerang / Video (khách chọn ở màn "Chọn kiểu chụp") ----
     { id: 'GIF',  name: 'Ảnh động GIF', icon: '🎞️', desc: 'Chụp loạt → GIF chuyển động', kind: 'gif',
@@ -827,6 +382,7 @@ const BOOTH_CONFIG = {
   // Thêm khung sự kiện mới: PNG vào C:\YoungBooth-Frames\events\<bộ>\ + 1 dòng ở đây (id 'EV-<mode>-<tên>'), xem FRAMES_GUIDE.md.
   eventFrames: EVENT_FRAMES,
   frameAliases: FRAME_ALIASES,   // id khung cũ → id mới
+  printStd: PRINT_STD,           // bản in chuẩn: thông số + toạ độ ô ảnh / dải dưới từng kiểu (tự sinh ở đầu file)
 
   // Kích thước xuất ảnh (px). 300dpi: 4×6 = 1200×1800.
   output: {
