@@ -176,6 +176,7 @@ const BOOTH_CONFIG = {
       dccUrl: 'http://127.0.0.1:5513', // webserver digiCamControl (IPv4)
       liveViewFps: 12,          // số khung liveview/giây
       fullResPhoto: true,       // ảnh (A/B/C/D/F) chụp FULL-RES bằng màn trập; GIF/Boom lấy liveview
+      maxDim: 0,                // 0 = giữ độ phân giải GỐC của máy ảnh (R7). Máy kiosk yếu / thiếu RAM: đặt 3000–4500 (cạnh dài, px)
       dccAutoLaunch: true,      // app tự mở digiCamControl khi khởi động (nếu chưa chạy)
       dccExe: '',               // đường dẫn CameraControl.exe (để trống = tự dò vị trí cài phổ biến)
     },
@@ -189,6 +190,22 @@ const BOOTH_CONFIG = {
       title: 'ƯU ĐÃI & CHÍNH SÁCH',
       brand: 'YOUNG BOOTH',
       offersTitle: 'Ưu đãi',
+      // Dải ưu đãi chạy chữ ở màn chờ: tự chọn theo THÁNG hiện tại (tiêu đề "Ưu đãi tháng N").
+      // Tháng không có trong byMonth → dùng offers mặc định bên dưới. Sửa nội dung từng tháng ở đây.
+      byMonth: {
+        11: [
+          'Mỗi lượt tặng 01 bản in thêm',
+          'Nhóm từ 4 người: giảm 10%',
+          'Tặng ảnh GIF khi check-in Fanpage',
+          'Khách cũ quay lại: giảm 15.000đ',
+        ],
+        12: [
+          'Mỗi lượt tặng 01 bản in thêm',
+          'Nhóm từ 4 người: giảm 10%',
+          'Tặng ảnh GIF khi check-in Fanpage',
+          'Khách cũ quay lại: giảm 15.000đ',
+        ],
+      },
       offers: [
         'Mỗi lượt tặng 01 bản in thêm',
         'Nhóm từ 4 người: giảm 10%',
@@ -240,12 +257,9 @@ const BOOTH_CONFIG = {
   showCaptureGuide: true, // khung nét đứt trên màn chụp = vùng sẽ được in (tránh cắt mất người)
   reviewShots: true,      // sau khi chụp loạt ảnh → cho XEM LẠI + CHỤP LẠI từng tấm trước khi ghép
 
-  // Làm đẹp: mịn da + làm nét. 0 = tắt, 1 = mạnh.
-  // Làm đẹp (28/10/2026): mịn da CHỈ ở vùng da + giữ nguyên đường nét (mắt, tóc, viền áo) — không làm mờ cả ảnh.
+  // Công tắc chung của bước chỉnh màu + mịn da (mục "color" bên dưới). false = ảnh ra đúng như máy ảnh chụp.
   beauty: {
-    enabled: true,       // bật sẵn (có nút bật/tắt ở màn kết quả)
-    smooth: 0.55,        // mịn da (0–1) — chỉ tác dụng lên vùng da phẳng
-    glow: 0.04,          // sáng da nhẹ (0–0.2)
+    enabled: true,
   },
 
   // Sticker dán lên ảnh (màn kết quả). emojis = mặc định; images = PNG trong renderer/stickers/.
@@ -314,6 +328,31 @@ const BOOTH_CONFIG = {
     { id: 'moody',   name: 'Trầm',      css: 'contrast(1.12) saturate(0.78) brightness(0.97)', tint: { color: '#1d2a44', alpha: 0.14, mode: 'soft-light' } },
     { id: 'bwsoft',  name: 'Đen trắng mềm', css: 'grayscale(1) contrast(0.95) brightness(1.08)' },
   ],
+  // ---- Màu ảnh (YoungBooth_UI_Redesign_Spec_v2.md mục 15 + 16) ----
+  // Thứ tự xử lý: ảnh gốc → mịn da → Màu chuẩn của luồng → Bộ lọc khách chọn → Sáng/Ấm của khách → ảnh xuất.
+  // Mỗi bộ lọc = một bộ giá trị cho 15 thanh (−100…100; sharpness/definition/noise 0…100), dựng bằng WebGL (color-engine.js).
+  // Đây là giá trị GỐC; nhân viên chỉnh riêng từng luồng ở ⚙️ Cài đặt → Màu ảnh (lưu vào booth-settings.json → color).
+  // ("filters" kiểu CSS ở trên là bản cũ, không còn áp lên ảnh.)
+  color: {
+    filters: [   // chip khách thấy ở tab Bộ lọc; notIn = luồng không có bộ lọc này
+      { id: 'original', name: 'Gốc' },
+      { id: 'bright',   name: 'Trắng sáng' },
+      { id: 'warm',     name: 'Ấm' },
+      { id: 'film',     name: 'Film' },
+      { id: 'bw',       name: 'Đen trắng', notIn: ['wedding', 'event'] },
+    ],
+    presets: {
+      original: {},
+      bright: { exposure: 6, brightness: 14, shadows: 10, contrast: 4, saturation: -8 },
+      warm:   { warmth: 30, brightness: 4, saturation: 4 },
+      film:   { contrast: 14, saturation: -22, blackPoint: 12, warmth: 6, tint: -4, vignette: 12 },
+      bw:     { saturation: -100, contrast: 10, brightness: 4 },
+    },
+    smoothDefault: { normal: 1, birthday: 1, event: 1, wedding: 2 },   // mịn da mặc định: 0 Tắt · 1 Nhẹ · 2 Vừa
+    previewMaxDim: 1600,   // cạnh dài của bản dùng để XEM TRƯỚC (bản in luôn xử lý trên ảnh gốc)
+  },
+  printReturnSeconds: 60,  // màn In: in xong → tự về màn chờ sau N giây (spec 4.6: 30–60)
+  maxCopies: 10,           // màn Trang trí: số bản in khách chọn được tối đa (mặc định 1, bấm + / −)
 
   // Kiểu chụp.
   //  captureCount = số ảnh CHỤP; select = số ảnh user CHỌN để ghép (captureCount > select → hiện màn hình chọn ảnh).
@@ -367,6 +406,7 @@ const BOOTH_CONFIG = {
   // để khi quét QR khách nhận được cả ảnh tĩnh + GIF + Boomerang.
   session: {
     includeAnimation: true,
+    includeMp4: true,         // kèm bản MP4 chất lượng cao của GIF / Boomerang (tải lên sau, không làm chậm mã QR)
     animationFrameDelay: 450, // ms mỗi khung của GIF/Boomerang tạo từ ảnh chụp
   },
 
@@ -395,6 +435,10 @@ const BOOTH_CONFIG = {
     gifSize: 600,
     sharpen: 0.8,  // làm nét cho bản in (0 = tắt, 0.5–1 tự nhiên) — áp sau khi ảnh về đúng kích thước ô in
     gifBrandBar: 104,
+    // Bản MP4 (H.264) của GIF / Boomerang cho trang tải QR (spec 16.2) — GIF chỉ có 256 màu nên ảnh kém hơn.
+    mp4Size: 1080,      // cạnh khung hình tối đa (px); ảnh chụp nhỏ hơn thì lấy theo ảnh, không phóng to
+    mp4Mbps: 8,         // bitrate tối đa (Mbps)
+    mp4MinSeconds: 4,   // lặp ảnh động tới khi video dài ít nhất chừng này giây (dễ đăng / chia sẻ)
   },
 
   // ---- In ấn ----

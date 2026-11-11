@@ -39,11 +39,14 @@ const AUTH = 'Basic ' + Buffer.from(`${KEY}:${SECRET}`).toString('base64');
 const BASE = `https://api.cloudinary.com/v1_1/${CLOUD}`;
 const cutoff = Date.now() - DAYS * 24 * 60 * 60 * 1000;
 
-async function listAll() {
+// Ảnh/GIF nằm ở loại "image"; bản MP4 của GIF / Boomerang nằm ở loại "video" → dọn cả hai.
+const TYPES = ['image', 'video'];
+
+async function listAll(rtype) {
   const items = [];
   let cursor = null;
   do {
-    const url = new URL(`${BASE}/resources/image`);
+    const url = new URL(`${BASE}/resources/${rtype}`);
     url.searchParams.set('type', 'upload');
     url.searchParams.set('prefix', FOLDER + '/');
     url.searchParams.set('max_results', '500');
@@ -57,29 +60,32 @@ async function listAll() {
   return items;
 }
 
-async function deleteBatch(publicIds) {
+async function deleteBatch(rtype, publicIds) {
   // Cloudinary cho xoá tối đa 100 public_id / lần.
   for (let i = 0; i < publicIds.length; i += 100) {
     const chunk = publicIds.slice(i, i + 100);
-    const url = new URL(`${BASE}/resources/image/upload`);
+    const url = new URL(`${BASE}/resources/${rtype}/upload`);
     chunk.forEach((id) => url.searchParams.append('public_ids[]', id));
     const r = await fetch(url, { method: 'DELETE', headers: { Authorization: AUTH } });
     if (!r.ok) throw new Error('Delete HTTP ' + r.status + ' — ' + (await r.text()));
-    console.log(`  Đã xoá ${chunk.length} ảnh.`);
+    console.log(`  Đã xoá ${chunk.length} ${rtype === 'video' ? 'video' : 'ảnh'}.`);
   }
 }
 
 (async () => {
-  console.log(`Quét thư mục "${FOLDER}/" trên cloud "${CLOUD}", xoá ảnh cũ hơn ${DAYS} ngày...`);
-  const all = await listAll();
-  const old = all.filter((r) => new Date(r.created_at).getTime() < cutoff);
-  console.log(`Tổng ${all.length} ảnh, trong đó ${old.length} ảnh quá hạn.`);
-  if (!old.length) return console.log('Không có gì để xoá.');
+  console.log(`Quét thư mục "${FOLDER}/" trên cloud "${CLOUD}", xoá ảnh + video cũ hơn ${DAYS} ngày...`);
+  const lists = {};
+  for (const t of TYPES) lists[t] = await listAll(t);
+  const olds = {};
+  TYPES.forEach((t) => { olds[t] = lists[t].filter((r) => new Date(r.created_at).getTime() < cutoff); });
+  const total = TYPES.reduce((n, t) => n + lists[t].length, 0), nOld = TYPES.reduce((n, t) => n + olds[t].length, 0);
+  console.log(`Tổng ${total} ảnh, trong đó ${nOld} ảnh quá hạn (gồm ${lists.video.length} video, ${olds.video.length} video quá hạn).`);
+  if (!nOld) return console.log('Không có gì để xoá.');
   if (DRY) {
     console.log('(--dry) Danh sách sẽ xoá:');
-    old.forEach((r) => console.log('  -', r.public_id, r.created_at));
+    TYPES.forEach((t) => olds[t].forEach((r) => console.log('  -', t, r.public_id, r.created_at)));
     return;
   }
-  await deleteBatch(old.map((r) => r.public_id));
+  for (const t of TYPES) if (olds[t].length) await deleteBatch(t, olds[t].map((r) => r.public_id));
   console.log('Xong. Bản gốc vẫn còn trong thư mục captures trên máy booth.');
 })().catch((e) => { console.error('LỖI:', e.message); process.exit(1); });

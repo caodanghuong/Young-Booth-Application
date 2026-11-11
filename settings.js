@@ -19,6 +19,9 @@ const DEFAULTS = {
     enabled: false,            // true = booth CHỈ chạy luồng của sự kiện activeEventId
     activeEventId: '',
   },
+  // ---- Màu ảnh theo luồng (⚙️ Cài đặt → Màu ảnh): color[luồng] = { base, filters: { id: {...} }, smoothDefault } ----
+  // Trống = dùng giá trị gốc trong renderer/config.js (color).
+  color: {},
   events: [EVENT_TEMPLATE('orientation', 'Orientation Day – Greenwich', {
     theme: { style: 'custom', background: '#3fb6e8', accent: '#1d3a8a', textColor: '#ffffff' },
     home: { title: 'ORIENTATION DAY', subtitle: 'Future Starts Here' },

@@ -4,7 +4,7 @@ contextBridge.exposeInMainWorld('booth', {
   /** Save a capture (dataUrl) → returns { fileUrl, pageUrl, qrDataUrl, filename }. */
   save: (dataUrl, kind) => ipcRenderer.invoke('booth:save', { dataUrl, kind }),
   /** Save a session of files [{role,dataUrl}] → returns { pageUrl, qrDataUrl, files, cloud }. */
-  saveSession: (files, eventId) => ipcRenderer.invoke('booth:saveSession', { files, eventId }),
+  saveSession: (files, eventId, sid) => ipcRenderer.invoke('booth:saveSession', { files, eventId, sid }),
   /** Print a dataUrl. opts: { printerName, copies, silent }. */
   print: (dataUrl, opts) => ipcRenderer.invoke('booth:print', { dataUrl, opts }),
   /** Trang mặc định của máy in đang dọc hay ngang → { ok, width, height, landscape }. */
@@ -29,6 +29,12 @@ contextBridge.exposeInMainWorld('booth', {
   saveLocal: (data) => ipcRenderer.invoke('booth:saveLocal', { data }),
   /** Bật/tắt luồng sự kiện + chọn sự kiện (Cài đặt trong app, đã qua PIN). */
   setEventMode: (enabled, activeEventId) => ipcRenderer.invoke('booth:setEventMode', { enabled, activeEventId }),
+  /** Luồng chụp (spec mục 11): { def, enabled: { normal, birthday, event, wedding }, activeEventId }. */
+  setFlows: (cfg) => ipcRenderer.invoke('booth:setFlows', cfg || {}),
+  /** Màu ảnh của một luồng (spec mục 15): cfg = { base, filters: { id: {...15 thanh} }, smoothDefault }. */
+  setColor: (flow, cfg) => ipcRenderer.invoke('booth:setColor', { flow, cfg }),
+  /** Khung riêng của luồng Birthday / Wedding: { birthday: [...], wedding: [...] } (C:\\YoungBooth-Frames\\flows\\<luồng>\\frames.json). */
+  flowFrames: () => ipcRenderer.invoke('booth:flowFrames'),
   pay: {
     createOrder: (modeId, eventId) => ipcRenderer.invoke('pay:createOrder', { modeId, eventId }),
     check: (amount, code) => ipcRenderer.invoke('pay:check', { amount, code }),

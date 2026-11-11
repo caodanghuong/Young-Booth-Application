@@ -1,6 +1,6 @@
 {
   "name": "youngbooth",
-  "version": "0.2.10",
+  "version": "0.2.11",
   "description": "YoungBooth - a LumaBooth-style photo booth app for Windows",
   "main": "main.js",
   "author": "Cao Dang Huong",

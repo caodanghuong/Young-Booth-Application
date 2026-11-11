@@ -17,6 +17,7 @@ let liveTimer = null;  // live-view polling interval
 let pendingCapture = null; // { resolve, reject } for an in-flight takePicture()
 let captureDir = null;
 let handlerBound = false;
+let watching = false;  // watchCameras() đã chạy chưa
 
 function tryLoad() {
   if (edsdk) return edsdk;
@@ -42,7 +43,8 @@ function init(capturesDir) {
   captureDir = capturesDir;
 
   try {
-    try { watchCameras(); } catch (_e) {}
+    // Vòng bơm sự kiện EDSDK chạy mãi → chỉ khởi động 1 lần (init có thể được gọi lại nhiều lần).
+    if (!watching) { try { watchCameras(); watching = true; } catch (_e) {} }
     camera = cameraBrowser.getCamera();
     if (!camera) return { ok: false, reason: 'Không thấy máy ảnh Canon (kiểm tra cáp USB + đã bật máy)' };
 

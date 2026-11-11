@@ -21,11 +21,12 @@ async function uploadToGallery(filePath, filename, kind, tagsOverride, folderOve
   if (!GALLERY.enabled) return null;
   const buf = fs.readFileSync(filePath);
   const isGif = kind === 'gif' || filename.toLowerCase().endsWith('.gif');
+  const isMp4 = kind === 'video' || filename.toLowerCase().endsWith('.mp4');   // bản MP4 của GIF / Boomerang
 
   if ((GALLERY.provider || 'cloudinary') === 'cloudinary') {
     const c = GALLERY.cloudinary || {};
     if (!c.cloudName || !c.uploadPreset) return null;
-    const dataUri = `data:image/${isGif ? 'gif' : 'png'};base64,` + buf.toString('base64');
+    const dataUri = (isMp4 ? 'data:video/mp4;base64,' : `data:image/${isGif ? 'gif' : 'png'};base64,`) + buf.toString('base64');
     const form = new FormData();
     form.append('file', dataUri);
     form.append('upload_preset', c.uploadPreset);
@@ -36,7 +37,7 @@ async function uploadToGallery(filePath, filename, kind, tagsOverride, folderOve
     let tags = tagsOverride;
     if (tags == null) tags = SHARE_PUBLIC ? [(c.tags || 'young-booth')] : [];
     if (tags && tags.length) form.append('tags', tags.join(','));
-    const resp = await fetch(`https://api.cloudinary.com/v1_1/${c.cloudName}/image/upload`, {
+    const resp = await fetch(`https://api.cloudinary.com/v1_1/${c.cloudName}/${isMp4 ? 'video' : 'image'}/upload`, {
       method: 'POST',
       body: form,
     });
@@ -44,6 +45,7 @@ async function uploadToGallery(filePath, filename, kind, tagsOverride, folderOve
     const j = await resp.json();
     const raw = j.secure_url || j.url;
     if (!raw) return null;
+    if (isMp4) return raw;   // video: giữ nguyên file đã mã hoá chất lượng cao, không nén lại
     // Serve an optimized URL to cut bandwidth (auto quality + auto format).
     // GIF keeps animation → only q_auto; photos get q_auto,f_auto.
     const tx = isGif ? 'q_auto' : 'q_auto,f_auto';
@@ -125,6 +127,34 @@ function externalEventFrames() {
   return out;
 }
 ipcMain.handle('booth:eventFrames', async () => externalEventFrames());
+
+// Khung riêng của từng luồng (YoungBooth_UI_Redesign_Spec.md mục 11.3): C:\YoungBooth-Frames\flows\<luồng>\frames.json
+// (birthday, wedding). Mỗi phần tử: { id, name, mode: 'A'|'B'|'C'|'F' (hoặc kk/nn/nk/dd), std?, background, ink, overlay, thumb, texts? }.
+// Luồng Event dùng hồ sơ sự kiện (webadmin), không đọc ở đây. Khung của Normal giữ ở vị trí cũ.
+const FLOW_IDS = ['birthday', 'wedding'];
+const KIND_TO_MODE = { kk: 'A', nn: 'B', nk: 'C', dd: 'F' };
+function flowFrames() {
+  const out = {};
+  for (const id of FLOW_IDS) {
+    out[id] = [];
+    const fp = path.join(FRAMES_ROOT, 'flows', id, 'frames.json');
+    if (!fs.existsSync(fp)) continue;
+    try {
+      let arr = JSON.parse(fs.readFileSync(fp, 'utf8'));
+      if (!Array.isArray(arr)) arr = (arr && arr.frames) || [];
+      const abs = (v) => !v ? v : (/^(file:|[a-zA-Z]:[\\/])/.test(v) ? v : 'file:///C:/YoungBooth-Frames/flows/' + id + '/' + String(v).replace(/^[\\/]+/, ''));
+      const seen = new Set();
+      for (const f of arr) {
+        const mode = f && (KIND_TO_MODE[f.mode] || f.mode);
+        if (!f || !f.id || !mode || seen.has(f.id)) continue;
+        seen.add(f.id);
+        out[id].push(Object.assign({}, f, { mode, std: f.std || (f.canvas ? undefined : mode), overlay: abs(f.overlay), thumb: abs(f.thumb) || abs(f.overlay), flow: id, source: 'flows/' + id + '/frames.json' }));
+      }
+    } catch (e) { console.warn('[flows frames.json]', fp, e.message); }
+  }
+  return out;
+}
+ipcMain.handle('booth:flowFrames', async () => flowFrames());
 
 // Danh sách mọi khung (thường + sự kiện) cho webadmin.
 // Khung của kiểu đã gộp (mode.mergeInto, vd Chia Đôi) được liệt kê dưới kiểu đích (Ngọt Ngào).
@@ -426,14 +456,15 @@ ipcMain.handle('booth:pushSession', async (_evt, { sessionId, files, isPublic, e
     let uploaded = 0;
     for (const f of (files || [])) {
       const isGif = /^data:image\/gif/.test(f.dataUrl);
-      const ext = isGif ? 'gif' : 'png';
+      const isMp4 = /^data:video\/mp4/.test(f.dataUrl);   // bản MP4 của GIF / Boomerang (gửi sau, cùng tag lượt chụp)
+      const ext = isMp4 ? 'mp4' : isGif ? 'gif' : 'png';
       const tgt = captureTarget(ev && ev.id, `${sessionId}-${f.role}.${ext}`);
       const fp = path.join(tgt.dir, tgt.name);
       fs.writeFileSync(fp, Buffer.from(f.dataUrl.replace(/^data:[^;]+;base64,/, ''), 'base64'));
       const tags = [sTag];
       if (ev) tags.push('event:' + ev.id);
       if (f.role === 'photo' && isPublic) tags.push(pubTag); // chỉ ảnh mới lên gallery chung
-      try { if (await uploadToGallery(fp, tgt.name, isGif ? 'gif' : 'photo', tags, ev && ev.gallery && ev.gallery.folder)) uploaded++; }
+      try { if (await uploadToGallery(fp, tgt.name, isMp4 ? 'video' : isGif ? 'gif' : 'photo', tags, ev && ev.gallery && ev.gallery.folder)) uploaded++; }
       catch (e) { console.warn('[session] upload fail', f.role, e.message); }
     }
     // ok = ít nhất 1 file lên cloud (để renderer biết QR cloud có dùng được không).
@@ -461,16 +492,17 @@ ipcMain.handle('booth:galleryPush', async (_evt, { dataUrl, kind }) => {
  * Save a whole session (photo + gif + boomerang) under one id, and return a
  * QR pointing to a session page that lists all of them for download.
  */
-ipcMain.handle('booth:saveSession', async (_evt, { files, eventId }) => {
+ipcMain.handle('booth:saveSession', async (_evt, { files, eventId, sid: addTo }) => {
   ensureCapturesDir();
   const ev = eventById(eventId);
-  const sid = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  // addTo = mã lượt đã có → thêm file vào cùng trang (bản MP4 của GIF / Boomerang làm xong sau).
+  const sid = /^\d+-[a-z0-9]+$/.test(String(addTo || '')) ? String(addTo) : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const saved = [];
   let cloudAny = false;
   for (const f of (files || [])) {
     const isGif = /^data:image\/gif/.test(f.dataUrl);
     const isVideo = /^data:video\//.test(f.dataUrl);
-    const ext = isVideo ? 'webm' : isGif ? 'gif' : 'png';
+    const ext = /^data:video\/mp4/.test(f.dataUrl) ? 'mp4' : isVideo ? 'webm' : isGif ? 'gif' : 'png';
     const tgt = captureTarget(ev && ev.id, `${sid}-${f.role}.${ext}`);
     const filename = tgt.name;
     const filePath = path.join(tgt.dir, filename);
@@ -773,6 +805,45 @@ ipcMain.handle('booth:saveLocal', async (_evt, { data }) => {
 ipcMain.handle('booth:setEventMode', async (_evt, { enabled, activeEventId }) => {
   const s = getSettings();
   s.eventMode = { enabled: !!enabled, activeEventId: safeId(activeEventId) };
+  const saved = saveSettings(s);
+  return { ok: true, settings: settingsStore.publicView(saved) };
+});
+
+// Cài đặt trong app (đã qua PIN): Luồng chụp (spec mục 11) — luồng mặc định + bật/tắt từng luồng.
+// Luồng Event = hồ sơ sự kiện: bật/tắt + sự kiện đang chạy lưu ở eventMode (webadmin dùng chung).
+ipcMain.handle('booth:setFlows', async (_evt, { def, enabled, activeEventId }) => {
+  const ids = ['normal', 'birthday', 'event', 'wedding'];
+  const on = {};
+  ids.forEach((id) => { on[id] = !!(enabled && enabled[id]); });
+  const d = ids.includes(def) ? def : 'normal';
+  on[d] = true;   // luồng mặc định luôn bật
+  const s = getSettings();
+  s.flows = Object.assign({}, s.flows || {}, { default: d, enabled: { normal: on.normal, birthday: on.birthday, wedding: on.wedding } });
+  s.eventMode = { enabled: on.event, activeEventId: safeId(activeEventId) };
+  const saved = saveSettings(s);
+  return { ok: true, settings: settingsStore.publicView(saved) };
+});
+
+// Cài đặt trong app (đã qua PIN): Màu ảnh của một luồng (spec mục 15) — Màu chuẩn + từng bộ lọc (15 thanh) + mịn da mặc định.
+const COLOR_KEYS = ['exposure', 'brilliance', 'highlights', 'shadows', 'contrast', 'brightness', 'blackPoint', 'saturation', 'vibrance', 'warmth', 'tint', 'sharpness', 'definition', 'noise', 'vignette'];
+const COLOR_POSITIVE = ['sharpness', 'definition', 'noise'];   // thanh 0…100
+ipcMain.handle('booth:setColor', async (_evt, { flow, cfg }) => {
+  if (!['normal', 'birthday', 'event', 'wedding'].includes(flow)) return { ok: false, reason: 'luồng không hợp lệ' };
+  const clean = (o) => {
+    const r = {};
+    COLOR_KEYS.forEach((k) => {
+      const v = Math.round(Number(o && o[k]));
+      if (!Number.isFinite(v) || !v) return;
+      r[k] = Math.max(COLOR_POSITIVE.includes(k) ? 0 : -100, Math.min(100, v));
+      if (!r[k]) delete r[k];
+    });
+    return r;
+  };
+  const filters = {};
+  Object.keys((cfg && cfg.filters) || {}).forEach((id) => { if (/^[a-z0-9-]{1,24}$/.test(id)) filters[id] = clean(cfg.filters[id]); });
+  const sm = Math.max(0, Math.min(2, Math.round(Number(cfg && cfg.smoothDefault)) || 0));
+  const s = getSettings();
+  s.color = Object.assign({}, s.color || {}, { [flow]: { base: clean(cfg && cfg.base), filters, smoothDefault: sm } });
   const saved = saveSettings(s);
   return { ok: true, settings: settingsStore.publicView(saved) };
 });

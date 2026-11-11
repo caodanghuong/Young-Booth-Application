@@ -52,7 +52,8 @@ function loadSource() {
 }
 const state = {
   mode: null,          // current mode object
-  filter: CFG.filters[0], // active filter object
+  filter: ((CFG.color && CFG.color.filters) || [])[0] || { id: 'original', name: 'Gốc' }, // chip bộ lọc đang chọn { id, name }
+  adj: null,           // chỉnh nhanh của khách { b: Sáng, w: Ấm, m: Mịn da } (null = mặc định của luồng)
   rawFrames: [],       // array of raw (unfiltered) canvases
   stream: null,
   lastOutput: null,    // { dataUrl, kind }
@@ -61,9 +62,9 @@ const state = {
   webcamDeviceId: null,// selected webcam (when several)
   usingCanon: false,   // true once a Canon camera is live
   canonUnsub: null,    // unsubscribe fn for live-view frames
-  frameId: null,       // khung khách chọn ở màn kết quả (null = khung mặc định của kiểu chụp)
-  framePreviews: {},   // ảnh xem trước theo frameId trong lượt hiện tại
-  stickered: false,    // ảnh kết quả đã dán sticker (đổi khung sẽ mất sticker)
+  frameId: null,       // khung khách chọn ở màn Trang trí (null = khung mặc định của kiểu chụp)
+  framePreviews: {},   // ô khung thu nhỏ theo khung + bộ lọc trong lượt hiện tại
+  stickers: [],        // sticker đã dán: [{ src, x, y, w, rot }] theo tỉ lệ tờ in
 };
 try { state.webcamDeviceId = localStorage.getItem('booth.webcamId') || null; } catch {}
 
@@ -98,46 +99,68 @@ const screens = {
   pay: $('#screen-pay'),
   capture: $('#screen-capture'),
   select: $('#screen-select'),
-  review: $('#screen-review'),
+  decor: $('#screen-decor'),
   processing: $('#screen-processing'),
-  result: $('#screen-result'),
+  print: $('#screen-print'),
+  occasion: $('#screen-occasion'),
 };
 const video = $('#video');
 const liveImg = $('#live-img');
-const videoWrap = document.querySelector('.video-wrap');
+const videoWrap = $('#cam-frame');   // khung camera (spec mục 5) — dời qua lại giữa màn Chụp và hộp thoại Chụp lại
 const countdownEl = $('#countdown');
 const flashEl = $('#flash');
 const shotProgress = $('#shot-progress');
 
-// ---- navigation ----
-// Màn hình → bước trên thanh 5 bước (Chọn kiểu · Chụp · Chọn ảnh · Trang trí · In). 0 = ẩn thanh.
-const STEP_OF = { home: 0, mode: 1, pay: 1, capture: 2, select: 3, review: 3, result: 4 };
+// ---- navigation (spec mục 3) ----
+// Màn hình → bước trên StepBar 5 bước (Chọn kiểu · Chụp · Chọn ảnh · Trang trí · In). 0 = ẩn thanh trên.
+const STEP_OF = { home: 0, mode: 1, pay: 1, capture: 2, select: 3, decor: 4, print: 5 };
+let _screen = 'home';
 function setStep(n) {
   const bar = document.getElementById('stepbar');
   if (!bar) return;
-  bar.classList.toggle('show', n > 0);
   bar.querySelectorAll('.step').forEach((el) => {
     const k = +el.dataset.step;
     el.classList.toggle('done', k < n);
     el.classList.toggle('now', k === n);
-    el.querySelector('b').innerHTML = k < n ? '<svg><use href="#i-check"/></svg>' : String(k);
+    el.querySelector('.dot').innerHTML = k < n ? '<svg><use href="#i-check"/></svg>' : String(k);
   });
 }
 function show(name) {
   Object.values(screens).forEach((s) => s.classList.remove('active'));
   screens[name].classList.add('active');
+  _screen = name;
+  const tb = $('#topbar');
   if (name in STEP_OF) setStep(STEP_OF[name]);   // 'processing' giữ nguyên bước hiện tại
+  tb.classList.toggle('show', name !== 'home');
+  // Màn In: chỉ StepBar. Đang xử lý: ẩn Quay lại / Huỷ để không cắt ngang lúc ghép ảnh.
+  $('#tb-back').hidden = name === 'print' || name === 'processing';
+  $('#tb-cancel').hidden = name === 'print' || name === 'processing';
+  // Chọn dịp: trước bước 1 của từng luồng → không có StepBar, giữa thanh là logo.
+  tb.classList.toggle('occ', name === 'occasion');
+  $('#tb-logo').hidden = name !== 'occasion';
 }
-
-document.querySelectorAll('[data-goto]').forEach((el) => {
-  el.addEventListener('click', () => {
-    const target = el.dataset.goto;
-    stopPayPoll();
-    if (target === 'home') stopCamera();
-    if (target === 'mode') { /* keep camera for re-capture */ }
-    show(target);
-  });
-});
+// Sự kiện chỉ có 1 kiểu → bỏ màn Chọn kiểu (Quay lại ở màn Chụp về thẳng màn chờ).
+const skipModeScreen = () => !!state.flow && flowModes().length === 1;
+function goBack() {
+  if (state.retaking) return;
+  switch (_screen) {
+    case 'occasion': goHome(); break;
+    case 'mode': if (multiFlow()) openOccasion(); else goHome(); break;
+    case 'pay': stopPayPoll(); show('mode'); break;
+    case 'capture':
+      if (state.busy) abortRun();
+      if (!skipModeScreen()) { buildModeGrid(); show('mode'); } else if (multiFlow()) openOccasion(); else goHome();
+      break;
+    case 'select': openCaptureScreen(); break;
+    case 'decor': openSelectScreen(); break;
+    default: break;
+  }
+}
+$('#tb-back').addEventListener('click', goBack);
+$('#tb-cancel').addEventListener('click', () => goHome());
+// Mã lượt đang chạy: Huỷ / Quay lại giữa lúc đếm ngược → loạt chụp đang chạy tự dừng, không bấm màn trập nữa.
+state.runId = 0;
+function abortRun() { state.runId++; state.busy = false; countdownEl.classList.remove('show'); countdownEl.textContent = ''; }
 
 // ---- camera (source-aware: webcam OR Canon EDSDK) ----
 async function startCamera() {
@@ -253,9 +276,9 @@ async function canonCapture() {
   return window.booth.canon.capture();
 }
 
-// Cạnh dài tối đa của khung ảnh thô. Ô ảnh lớn nhất trên khung ~1120×1540 nên 2400px
-// vẫn dư nét để in, nhưng làm đẹp/ghép nhanh hơn nhiều so với ảnh gốc 24MP của DSLR.
-const FRAME_MAX_DIM = 2400;
+// R7 (spec 16.2): ảnh chụp giữ ĐỘ PHÂN GIẢI GỐC của máy ảnh (0 = không giới hạn). Chỉ đặt giới hạn
+// (CFG.camera.canon.maxDim, cạnh dài px) khi máy kiosk yếu / thiếu RAM — mỗi tấm 24 MP chiếm ~100 MB.
+const FRAME_MAX_DIM = (CFG.camera && CFG.camera.canon && CFG.camera.canon.maxDim) || 0;
 
 /** Turn a data URL into a canvas (used for full-res Canon photos), downscaled to maxDim. */
 function dataUrlToCanvas(dataUrl, maxDim) {
@@ -275,36 +298,19 @@ function dataUrlToCanvas(dataUrl, maxDim) {
   });
 }
 
-// ---- filters UI ----
-function buildFilterBar(container, onPick) {
-  container.innerHTML = '';
-  CFG.filters.forEach((f) => {
-    const chip = document.createElement('button');
-    chip.className = 'filter-chip' + (f.id === state.filter.id ? ' active' : '');
-    chip.textContent = f.name;
-    chip.addEventListener('click', () => {
-      state.filter = f;
-      document.querySelectorAll('.filter-chip').forEach((c) => c.classList.remove('active'));
-      // mark active in every filter bar
-      document.querySelectorAll('.filter-bar').forEach((bar) => {
-        [...bar.children].forEach((c) => { if (c.textContent === f.name) c.classList.add('active'); });
-      });
-      applyLivePreviewFilter();
-      if (onPick) onPick(f);
-    });
-    container.appendChild(chip);
-  });
+// ---- filters ----
+// Bộ lọc khách thấy ở tab Bộ lọc (spec 4.5 + 15): chip Gốc · Trắng sáng · Ấm · Film · Đen trắng (CFG.color.filters).
+// Wedding / Event không có Đen trắng (notIn). Giá trị 15 thanh của từng bộ lọc: colorCfg().filters[id].
+function decorFilters() {
+  const flow = COLOR_FLOWS.includes(state.flowId) ? state.flowId : 'normal';
+  return ((CFG.color && CFG.color.filters) || []).filter((f) => !(f.notIn || []).includes(flow));
 }
+// Camera trực tiếp ở màn Chụp luôn là hình gốc: bộ lọc do khách chọn SAU khi chụp (tab Bộ lọc) và dựng bằng WebGL.
 function applyLivePreviewFilter() {
-  const css = state.filter.css === 'none' ? 'none' : state.filter.css;
-  video.style.filter = css;
-  liveImg.style.filter = css;
-  const t = state.filter.tint, tl = document.getElementById('live-tint');   // lớp ánh màu (Ấm / Lạnh / Cổ điển) giống ảnh ghép
-  if (tl) {
-    tl.style.background = t ? t.color : 'transparent';
-    tl.style.opacity = t ? t.alpha : 0;
-    tl.style.mixBlendMode = t ? (t.mode || 'soft-light') : 'normal';
-  }
+  video.style.filter = 'none';
+  liveImg.style.filter = 'none';
+  const tl = document.getElementById('live-tint');
+  if (tl) { tl.style.background = 'transparent'; tl.style.opacity = 0; }
 }
 
 // ---- source selector (webcam vs Canon) ----
@@ -361,8 +367,8 @@ async function buildSourceBar(allowPrompt = true) {
     return chip;
   };
 
-  bar.appendChild(mkChip('webcam', '📷', 'Webcam', true, cams.length > 0));
-  bar.appendChild(mkChip('canon', '📸', 'Máy ảnh Canon', canonAvailable, canonAvailable));
+  bar.appendChild(mkChip('webcam', '', 'Webcam', true, cams.length > 0));
+  bar.appendChild(mkChip('canon', '', 'Máy ảnh Canon', canonAvailable, canonAvailable));
 
   // No (valid) saved choice yet → prefer a Canon camera (e.g. EOS R50 via UVC) over the laptop cam,
   // so what the picker shows is what actually gets opened.
@@ -413,34 +419,55 @@ async function buildSourceBar(allowPrompt = true) {
 // ---- mode grid ----
 function shotsLabel(m) {
   const cap = m.captureCount || m.select || 1, sel = m.select || cap;
-  return cap > sel ? `Chụp ${cap} · chọn ${sel}` : `${cap} tấm`;
+  return cap > sel ? `Chụp ${cap} · chọn ${sel}` : `Chụp ${cap} ảnh`;
 }
+// Giá hiện trên thẻ: chỉ khi đang thu tiền (luồng thường: payment.enabled; sự kiện: event.payment.enabled). Cùng cách tính với main.js.
+function modePrice(m) {
+  const pay = (state.settings && state.settings.payment) || {};
+  const on = state.flow ? !!(state.flow.payment && state.flow.payment.enabled) : !!pay.enabled;
+  if (!on) return '';
+  const v = Number(pay.priceMode === 'perMode' && pay.perMode && pay.perMode[m.id] != null ? pay.perMode[m.id] : pay.fixedPrice);
+  return v > 0 ? v.toLocaleString('vi-VN') + (pay.currency || 'đ') : '';
+}
+const isPortrait = (m) => !!(m && m.canvas && m.canvas.h > m.canvas.w);
 const MOTION_ICON = { gif: 'i-gif', boomerang: 'i-loop', video: 'i-video' };
+const MOTION_DESC = { gif: 'Chuyển động vui', boomerang: 'Tới lui liên tục', video: 'Đoạn quay ngắn' };
 function buildModeGrid() {
   const grid = $('#mode-grid'), motion = $('#mode-motion');
   grid.innerHTML = '';
   if (motion) motion.innerHTML = '';
+  let nPhoto = 0;
   flowModes().forEach((m) => {
-    if (m.kind !== 'photo' && motion) {   // GIF / Boomerang / Video → hàng thẻ ngang phía dưới
-      const c = document.createElement('div');
+    const price = modePrice(m);
+    if (m.kind !== 'photo') {   // GIF / Boomerang → hàng thẻ ngang phía dưới
+      if (!motion) return;
+      const c = document.createElement('button');
+      c.type = 'button';
       c.className = 'mcard';
       c.innerHTML = `<span class="ic"><svg><use href="#${MOTION_ICON[m.kind] || 'i-gif'}"/></svg></span>` +
-        `<div><b>${esc(m.name)}</b><span class="d">${esc(m.desc || '')}</span></div>`;
+        `<span class="tx"><span class="tt">${esc(m.name)}<span class="new">MỚI</span></span>` +
+        `<span class="d">${esc(MOTION_DESC[m.kind] || '')} · nhận qua QR</span></span>` +
+        (price ? `<span class="price">${esc(price)}</span>` : '') + '<svg class="arrow"><use href="#i-right"/></svg>';
       c.addEventListener('click', () => chooseMode(m));
       motion.appendChild(c);
       return;
     }
-    const card = document.createElement('div');
+    nPhoto++;
+    const card = document.createElement('button');
+    card.type = 'button';
     card.className = 'mode-card';
-    // Ảnh mẫu: khung thật ghép ảnh minh hoạ (buildModeThumbs), chưa có thì dùng thumb/overlay.
+    // Ô minh hoạ: bản in thu nhỏ đúng bố cục mục 6 (khung mặc định ghép ảnh minh hoạ — buildModeThumbs).
     const preview = (state.modeThumbs && state.modeThumbs[m.id]) || m.thumb || m.overlay;
-    card.innerHTML = `<div class="ph">${preview ? `<img class="thumb" src="${preview}" alt="">` : ''}</div>` +
-      `<div class="nm">${esc(m.name)}</div><div class="ds"><span>${esc(m.desc || '')}</span><em>${shotsLabel(m)}</em></div>`;
+    const em = applyFrame(m, defaultFrame(m));
+    card.innerHTML = `<span class="ph">${preview ? `<img class="${isPortrait(em) ? 'portrait' : ''}" src="${preview}" alt="">` : ''}</span>` +
+      `<span class="row"><span class="nm">${esc(m.name)}</span>${price ? `<span class="price">${esc(price)}</span>` : ''}</span>` +
+      `<span class="badge">${shotsLabel(m)}</span>`;
     const im = card.querySelector('img');
     if (im) im.addEventListener('error', () => im.remove());
     card.addEventListener('click', () => chooseMode(m));
     grid.appendChild(card);
   });
+  grid.className = 'mode-grid' + (nPhoto < 4 ? ' n' + Math.max(1, nPhoto) : '');
 }
 
 // Ảnh mẫu cho thẻ chọn kiểu + màn chờ: ghép KHUNG THẬT với ảnh minh hoạ, dựng 1 lần lúc mở app
@@ -471,7 +498,7 @@ async function buildModeThumbs() {
       const n = m.select || m.captureCount || 1;
       state.rawFrames = Array.from({ length: n }, (_, i) => placeholderFrame(900, 1100, i));
       let c;
-      try { c = await composeTemplate(applyFrame(m, defaultFrame(m))); } catch (e) { console.warn('[thumb]', m.id, e.message); continue; }
+      try { c = await composeTemplate(applyFrame(m, defaultFrame(m)), { zoom: false }); } catch (e) { console.warn('[thumb]', m.id, e.message); continue; }
       if (state.mode !== m) { touched = true; break; }   // khách đã bấm chọn kiểu → dừng, không ghi đè
       const k = 560 / Math.max(c.width, c.height);
       const t = document.createElement('canvas'); t.width = Math.round(c.width * k); t.height = Math.round(c.height * k);
@@ -490,12 +517,12 @@ async function buildModeThumbs() {
           state.mode = m;
           state.rawFrames = Array.from({ length: m.select || m.captureCount || 1 }, (_, i) => placeholderFrame(900, 1100, i));
           let c;
-          try { c = await composeTemplate(applyFrame(m, f)); } catch (e) { console.warn('[thumb]', f.id, e.message); continue; }
+          try { c = await composeTemplate(applyFrame(m, f), { zoom: false }); } catch (e) { console.warn('[thumb]', f.id, e.message); continue; }
           if (state.mode !== m || state.flow !== ev) { touched = true; break; }
           const k = 560 / Math.max(c.width, c.height);
           const t = document.createElement('canvas'); t.width = Math.round(c.width * k); t.height = Math.round(c.height * k);
           t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
-          fan.push(t.toDataURL('image/jpeg', 0.86));
+          fan.push({ u: t.toDataURL('image/jpeg', 0.86), ar: c.height / c.width });
         }
         if (touched) break;
       }
@@ -507,12 +534,22 @@ async function buildModeThumbs() {
   }
 }
 
-async function chooseMode(m) {
-  state.mode = m;
-  state.rawFrames = []; state.captured = null; state.sessionAnim = null; state._shareRes = null;
-  state.frameId = null; state.framePreviews = {}; state.stickered = false;
-  state.printCount = 0;
+// Xoá toàn bộ lượt chụp (spec 7: state một lượt = kind, shots, selected, frameId, filter, stickers, copies).
+function resetSession() {
+  state.rawFrames = []; state.captured = []; state.selOrder = null; state.sessionAnim = null; state._shareRes = null;
+  state.frameId = null; state.framePreviews = {}; state.stickers = []; state.stickerSel = null; state.decorTab = null;
+  state.printCount = 0; state.lastOutput = null; state.pushedOutput = null;
+  state.copies = 1; state.zoom = {}; state.zoomSlot = -1;   // số bản in (mặc định 1) · độ phóng từng ảnh theo thứ tự đã chọn
+  state.filter = decorFilters()[0]; state.adj = defaultAdj();   // bộ lọc Gốc + Sáng/Ấm 0 + mịn da mặc định của luồng
+  // Mã LƯỢT chụp + link QR (động): có ngay từ đầu lượt để bản xem trước / bản in vẽ đúng QR.
+  const q = CFG.galleryQR || {};
+  state.sessionId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  state.qrUrl = (q.mode === 'session') ? ((q.galleryBase || '') + '#/s/' + state.sessionId) : ((q.galleryBase || '') + '#/');
   clearBeautyCache();
+}
+async function chooseMode(m) {
+  resetSession();
+  state.mode = m;   // kiểu chụp chọn ở bước 1 — truyền xuyên suốt các bước sau
   // refresh settings (price may have changed on the webadmin)
   try { state.settings = await window.booth.getSettings(); } catch (_e) {}
   const pay = state.settings && state.settings.payment;
@@ -522,50 +559,62 @@ async function chooseMode(m) {
   else { await beginCapture(m); }
 }
 
-async function beginCapture(m) {
-  buildFilterBar($('#filter-bar-capture'));
+async function beginCapture(m) { await openCaptureScreen(); }
+async function openCaptureScreen() {
   show('capture');
+  mountCam($('#cam-host'));
+  renderCapPanel();
   await startCamera();
   applyLivePreviewFilter();
-  renderShotDots(0);
-  updateSafeFrame();
+  layoutCam();
 }
 
-// Tỉ lệ vùng ảnh sẽ được IN cho kiểu chụp hiện tại (để vẽ khung nét đứt).
-function cellAspectForMode(m) {
-  const O = CFG.output;
-  if (m.slots && m.slots.length) { const s = m.slots[0]; return (s.w && s.h) ? s.w / s.h : 1; }
-  if (m.kind !== 'photo') return 1; // gif/boomerang ~ vuông
-  if (m.layout === 'single') { const W = m.outW || O.photoW, H = m.outH || O.photoH, pad = 60, footer = 240; return (W - 2 * pad) / (H - 2 * pad - footer); }
-  if (m.layout === 'single-wide') { const pad = 50, footer = 190; return (O.wideW - 2 * pad) / (O.wideH - 2 * pad - footer); }
-  if (m.layout === 'strip') {
-    const W = m.outW || O.stripW, H = m.outH || O.stripH, pad = 26, gap = 16, footer = 210, n = m.select || m.captureCount || 4;
-    return (W - 2 * pad) / ((H - footer - 2 * pad - gap * (n - 1)) / n);
-  }
-  if (m.layout === 'grid') {
-    const W = m.outW || O.photoW, H = m.outH || O.photoH, pad = 40, gap = 24, footer = 240;
-    const cols = m.cols || 2, rows = m.rows || 2;
-    const cellW = (W - 2 * pad - gap * (cols - 1)) / cols;
-    const cellH = (H - footer - 2 * pad - gap * (rows - 1)) / rows;
-    return cellW / cellH;
-  }
-  return 1;
+// ---- Khung camera + viền nét đứt (spec mục 5) ----
+// Tỉ lệ chung R (3:2) của vùng in trong khung camera và mọi ô ảnh — đổi 1 số ở PRINT_STD.ratio.
+const PRINT_RATIO = (CFG.printStd && CFG.printStd.ratio) || 1.5;
+const uPx = () => Math.min(window.innerWidth / 100, window.innerHeight * 1.6 / 100);
+// Dời khung camera vào host (màn Chụp hoặc hộp thoại Chụp lại) rồi tính lại kích thước.
+function mountCam(host) {
+  if (videoWrap.parentNode !== host) host.appendChild(videoWrap);
+  const guide = !!(state.mode && state.mode.kind === 'photo' && CFG.showCaptureGuide !== false);
+  videoWrap.classList.toggle('no-guide', !guide);
+  layoutCam();
+  if (video.srcObject) video.play().catch(() => {});
 }
-
-// Vẽ khung nét đứt = phần ảnh thật sự được in (căn giữa) trên preview.
-function updateSafeFrame() {
-  const wrap = videoWrap;
-  const el = $('#safe-frame');
-  if (!CFG.showCaptureGuide || !state.mode) { wrap.classList.remove('guide'); return; }
-  const rcell = cellAspectForMode(state.mode);
-  const rect = wrap.getBoundingClientRect();
-  const rprev = (rect.width && rect.height) ? rect.width / rect.height : (16 / 9);
-  let wPct, hPct;
-  if (rcell <= rprev) { hPct = 1; wPct = rcell / rprev; }
-  else { wPct = 1; hPct = rprev / rcell; }
-  el.style.width = Math.round(wPct * 100) + '%';
-  el.style.height = Math.round(hPct * 100) + '%';
-  wrap.classList.add('guide');
+// Khung đen lớn nhất vừa host, phần TRONG viền nét đứt (inset 10px) đúng R: H = (W − 2i)/R + 2i; vượt chiều cao thì tính ngược.
+function layoutCam() {
+  const host = videoWrap.parentNode;
+  if (!host || !host.clientWidth || !host.clientHeight) return;
+  const W = host.clientWidth, H = host.clientHeight, i = 0.78 * uPx();
+  let fw = W, fh = (W - 2 * i) / PRINT_RATIO + 2 * i;
+  if (fh > H) { fh = H; fw = (H - 2 * i) * PRINT_RATIO + 2 * i; }
+  videoWrap.style.width = Math.floor(fw) + 'px';
+  videoWrap.style.height = Math.floor(fh) + 'px';
+}
+window.addEventListener('resize', layoutCam);
+// Cắt ảnh gốc đúng vùng trong viền nét đứt (3:2). Ảnh hiện trong khung theo object-fit: cover → tính vùng đang thấy
+// trên ảnh gốc rồi lấy phần tương ứng với viền. Ảnh full-res Canon cùng khung hình với live view nên dùng chung phép tính.
+function cropToGuide(src) {
+  const sw = src.width, sh = src.height;
+  const fr = videoWrap.getBoundingClientRect(), g = $('#print-guide').getBoundingClientRect();
+  let cw, ch, cx = sw / 2, cy = sh / 2;
+  if (fr.width && fr.height && g.width && g.height) {
+    const arF = fr.width / fr.height;
+    const vw = sw / sh > arF ? sh * arF : sw, vh = vw / arF;   // phần ảnh gốc đang thấy trong khung đen
+    const k = vw / fr.width;
+    cw = g.width * k; ch = cw / PRINT_RATIO;
+    cx = (sw - vw) / 2 + (g.left - fr.left + g.width / 2) * k;
+    cy = (sh - vh) / 2 + (g.top - fr.top + g.height / 2) * k;
+  } else {   // không đo được (khung đang ẩn) → vùng 3:2 lớn nhất ở giữa
+    cw = Math.min(sw, sh * PRINT_RATIO); ch = cw / PRINT_RATIO;
+  }
+  if (ch > sh) { ch = sh; cw = ch * PRINT_RATIO; }
+  if (cw > sw) { cw = sw; ch = cw / PRINT_RATIO; }
+  const x = Math.max(0, Math.min(sw - cw, cx - cw / 2)), y = Math.max(0, Math.min(sh - ch, cy - ch / 2));
+  const out = newCanvas(Math.round(cw), Math.round(ch)), g2 = out.getContext('2d');
+  g2.imageSmoothingQuality = 'high';
+  g2.drawImage(src, x, y, cw, ch, 0, 0, out.width, out.height);
+  return out;
 }
 
 // ---- payment gate ----
@@ -581,7 +630,7 @@ async function openPayScreen(m) {
   $('#pay-amount').textContent = 'Đang tạo đơn…';
   $('#pay-info').textContent = '';
   let order;
-  try { order = await window.booth.pay.createOrder(m.id, state.flow ? state.flow.id : undefined); } catch (_e) { order = { enabled: false }; }
+  try { order = await window.booth.pay.createOrder(m.id, eventIdOf()); } catch (_e) { order = { enabled: false }; }
   if (!order || !order.enabled) { await beginCapture(m); return; }
   state.payOrder = order;
   const cur = order.currency || 'đ';
@@ -614,30 +663,40 @@ $('#pay-confirm').addEventListener('click', async () => {
   onPaid(state.mode);
 });
 
+// Ảnh thu nhỏ của 1 tấm đã chụp (cache theo tấm + cỡ).
 const _shotThumbs = new WeakMap();
-function shotThumb(cv) {
-  let u = _shotThumbs.get(cv);
-  if (!u) {
-    const k = 240 / Math.max(cv.width, cv.height);
+function shotThumb(cv, size = 240) {
+  let m = _shotThumbs.get(cv);
+  if (!m) { m = {}; _shotThumbs.set(cv, m); }
+  if (!m[size]) {
+    const k = Math.min(1, size / Math.max(cv.width, cv.height));
     const t = document.createElement('canvas'); t.width = Math.round(cv.width * k); t.height = Math.round(cv.height * k);
-    t.getContext('2d').drawImage(cv, 0, 0, t.width, t.height);
-    u = t.toDataURL('image/jpeg', 0.7); _shotThumbs.set(cv, u);
+    const g = t.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(cv, 0, 0, t.width, t.height);
+    m[size] = t.toDataURL('image/jpeg', 0.8);
   }
-  return u;
+  return m[size];
 }
-function renderShotDots(done) {
-  const total = state.mode.kind === 'photo' ? (state.mode.captureCount || state.mode.select || 1) : 1;
-  const lbl = $('#shot-count');
-  if (lbl) lbl.textContent = state.mode.kind !== 'photo' ? 'Ảnh động' : (total > 1 ? `Tấm ${Math.min(done + 1, total)} / ${total}` : 'Ảnh đơn');
+const capTotal = (m = state.mode) => (m && m.kind === 'photo') ? (m.captureCount || m.select || 1) : 1;
+// Panel phải màn Chụp (spec 4.3): tên kiểu · "Tấm X/Y" · lưới ô 3:2 · nút chụp · "Tiếp tục chọn ảnh" (bật khi chụp đủ).
+function renderCapPanel() {
+  const m = state.mode;
+  if (!m) return;
+  const photo = m.kind === 'photo', total = capTotal(m), shots = state.captured || [], done = photo ? shots.length : 0;
+  $('#cap-kind').textContent = m.name;
+  $('#shot-count').textContent = photo ? `Tấm ${Math.min(done + 1, total)}/${total}` : 'Ảnh động';
   shotProgress.innerHTML = '';
-  if (total <= 1) return;
-  for (let i = 0; i < total; i++) {
+  shotProgress.hidden = !photo;
+  for (let i = 0; photo && i < total; i++) {
     const d = document.createElement('div');
-    d.className = 'shot-dot' + (i < done ? ' done' : '');
-    const cv = i < done && state.captured && state.captured[i];
-    if (cv) d.style.backgroundImage = `url(${shotThumb(cv)})`;
+    d.className = 'shot-slot' + (i < done ? ' done' : i === done ? ' next' : '');
+    d.textContent = String(i + 1);
+    if (i < done) d.style.backgroundImage = `url(${shotThumb(shots[i])})`;
     shotProgress.appendChild(d);
   }
+  $('#btn-capture').disabled = !!state.busy || (photo && done >= total);
+  const next = $('#btn-cap-next');
+  next.hidden = !photo;
+  next.disabled = !!state.busy || done < total;
 }
 
 // ---- capture helpers ----
@@ -659,10 +718,11 @@ function grabRawFrame() {
   return c;
 }
 
-async function runCountdown(seconds) {
+// Đếm ngược (số 110px trong vòng tròn tối 180px) → flash 0.4s. Trả false nếu lượt bị huỷ giữa chừng.
+async function runCountdown(seconds, run = state.runId) {
   const total = seconds || CFG.countdownSeconds || 3;
-  countdownEl.classList.add('show');
   for (let n = total; n >= 1; n--) {
+    if (run !== state.runId) return false;
     countdownEl.textContent = n;
     countdownEl.classList.remove('show'); void countdownEl.offsetWidth; countdownEl.classList.add('show');
     await wait(1000);
@@ -670,9 +730,10 @@ async function runCountdown(seconds) {
   // Đếm xong là chụp luôn — không hiện icon giữa khung (che mặt khách lúc tạo dáng).
   countdownEl.classList.remove('show');
   countdownEl.textContent = '';
-  // flash
+  if (run !== state.runId) return false;
   flashEl.classList.add('fire');
   setTimeout(() => flashEl.classList.remove('fire'), 400);
+  return true;
 }
 
 async function captureBurst(nFrames, delay) {
@@ -696,93 +757,63 @@ async function captureBurst(nFrames, delay) {
 }
 
 // ---- main capture flow (Ảnh / GIF / Boomerang / Video) ----
+// Ảnh: chụp rồi CẮT đúng vùng trong viền nét đứt (3:2) → dùng nguyên cho ô in (spec mục 5).
 async function captureOneShot() {
   const canonFullRes = state.usingCanon && CFG.camera.canon && CFG.camera.canon.fullResPhoto;
-  if (canonFullRes) { const shot = await canonCapture(); return await dataUrlToCanvas(shot.dataUrl, FRAME_MAX_DIM); }
-  return grabRawFrame();
+  const raw = canonFullRes ? await dataUrlToCanvas((await canonCapture()).dataUrl, FRAME_MAX_DIM) : grabRawFrame();
+  const shot = cropToGuide(raw);
+  if (state.beauty && window.YBColor) YBColor.faces(shot);   // dò khuôn mặt sẵn (mặt nạ mịn da) trong lúc khách chụp tiếp
+  return shot;
 }
+const prepSecs = () => CFG.prepSeconds || CFG.countdownSeconds || 3;
+// Bấm chụp = tự chạy cả loạt: đếm ngược → flash → chụp, lặp tới khi đủ tấm. Trong lúc chạy nút chụp bị khoá.
 async function runCaptureFlow() {
   if (state.busy || (!state.stream && !state.usingCanon)) return;
+  const m = state.mode, run = state.runId;
   state.busy = true;
-  $('#btn-capture').disabled = true;
-
+  renderCapPanel();
   try {
-    const m = state.mode;
     if (m.kind === 'photo') {
-      const cap = m.captureCount || m.select || 1;
-      state.captured = [];
-      const prep = CFG.prepSeconds || CFG.countdownSeconds || 3;
-      for (let i = 0; i < cap; i++) {
-        await runCountdown(prep);
-        state.captured.push(await captureOneShot());
-        renderShotDots(i + 1);
-        if (i < cap - 1) await wait(600); // xem nhanh ảnh vừa chụp rồi qua tấm sau
+      const cap = capTotal(m);
+      if (!state.captured || state.captured.length >= cap) state.captured = [];
+      while (state.captured.length < cap) {
+        if (!(await runCountdown(prepSecs(), run))) return;
+        const shot = await captureOneShot();
+        if (run !== state.runId) return;
+        state.captured.push(shot);
+        renderCapPanel();
+        if (state.captured.length < cap) await wait(600); // xem nhanh ảnh vừa chụp rồi qua tấm sau
       }
-      const need = m.select || cap;
-      state.sessionAnim = null; // new session
-      if (need < state.captured.length) { openSelectScreen(need); return; }
-      state.rawFrames = state.captured.slice();
-      if (CFG.reviewShots) { openReviewScreen(); return; } // xem lại / chụp lại từng tấm
+      state.selOrder = null; state.sessionAnim = null; state.framePreviews = {};
+      // Chụp đủ → nút "Tiếp tục chọn ảnh" bật (renderCapPanel ở finally); khách tự bấm.
     } else if (m.kind === 'video') {
-      await runCountdown(CFG.countdownSeconds || 3);
+      if (!(await runCountdown(CFG.countdownSeconds || 3, run))) return;
       const dataUrl = await recordVideo();
-      state.rawFrames = null; state.captured = null; state.sessionAnim = null;
-      showResult({ dataUrl, kind: 'video' });
-      return;
+      if (run !== state.runId) return;
+      state.lastOutput = { dataUrl, kind: 'video' };
+      openPrintScreen();
     } else {
-      // gif / boomerang: đếm ngược 1 lần rồi chụp loạt
-      await runCountdown(CFG.countdownSeconds);
+      // gif / boomerang: đếm ngược 1 lần rồi chụp loạt → ghép ảnh động → màn lấy ảnh (không có bản in)
+      if (!(await runCountdown(CFG.countdownSeconds, run))) return;
       state.rawFrames = await captureBurst(m.frames, m.frameDelay);
-      state.captured = null;
-      state.sessionAnim = null;
+      if (run !== state.runId) return;
+      state.captured = []; state.sessionAnim = null;
+      show('processing');
+      $('#proc-text').textContent = 'Đang tạo ảnh động…';
+      await wait(60);
+      state.lastOutput = await composeOutput();
+      if (run !== state.runId) return;
+      openPrintScreen();
     }
-
-    await finishToResult();
   } catch (err) {
     console.error(err);
-    alert('Có lỗi khi xử lý: ' + err.message);
-    show('capture');
+    if (run === state.runId) { alert('Có lỗi khi chụp: ' + err.message); show('capture'); }
   } finally {
-    state.busy = false;
-    $('#btn-capture').disabled = false;
+    if (run === state.runId) { state.busy = false; renderCapPanel(); }
   }
 }
 $('#btn-capture').addEventListener('click', runCaptureFlow);
-
-// ---- Xem lại / chụp lại từng tấm (photo) ----
-function openReviewScreen() {
-  const grid = $('#review-grid');
-  grid.innerHTML = '';
-  state.captured.forEach((cv, idx) => {
-    const cell = document.createElement('div');
-    cell.className = 'review-cell';
-    const num = document.createElement('span'); num.className = 'review-num'; num.textContent = idx + 1;
-    const img = document.createElement('img'); img.src = cv.toDataURL('image/jpeg', 0.7);
-    const btn = document.createElement('button'); btn.className = 'review-retake'; btn.innerHTML = '<svg><use href="#i-redo"/></svg>Chụp lại';
-    btn.addEventListener('click', () => retakeShot(idx));
-    cell.appendChild(num); cell.appendChild(img); cell.appendChild(btn);
-    grid.appendChild(cell);
-  });
-  show('review');
-}
-async function retakeShot(idx) {
-  if (state.busy) return;
-  state.busy = true;
-  show('capture');
-  try {
-    const prep = CFG.prepSeconds || CFG.countdownSeconds || 3;
-    await runCountdown(prep);
-    state.captured[idx] = await captureOneShot();
-    state.rawFrames = state.captured.slice();
-    state.sessionAnim = null;
-  } catch (e) { alert('Lỗi chụp lại: ' + e.message); }
-  finally { state.busy = false; openReviewScreen(); }
-}
-$('#btn-review-continue').addEventListener('click', () => {
-  state.rawFrames = state.captured.slice();
-  finishToResult();
-});
-$('#btn-review-retakeall').addEventListener('click', () => { show('capture'); runCaptureFlow(); });
+$('#btn-cap-next').addEventListener('click', () => { if (!state.busy) openSelectScreen(); });
 
 // ---- Quay video ngắn (webcam hoặc liveview Canon) → WebM ----
 async function recordVideo() {
@@ -803,7 +834,7 @@ async function recordVideo() {
   rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
   const stopped = new Promise((res) => { rec.onstop = res; });
   // chỉ báo đang quay
-  countdownEl.classList.add('show'); countdownEl.textContent = '● REC';
+  countdownEl.classList.add('show'); countdownEl.textContent = 'REC';
   rec.start();
   const t0 = Date.now();
   const mirror = !state.usingCanon && CFG.camera.mirror;
@@ -814,7 +845,7 @@ async function recordVideo() {
         else ctx.drawImage(src, 0, 0, c.width, c.height);
       } catch (_e) {}
       const left = Math.ceil((secs * 1000 - (Date.now() - t0)) / 1000);
-      countdownEl.textContent = '● ' + Math.max(0, left) + 's';
+      countdownEl.textContent = Math.max(0, left) + 's';
       if (Date.now() - t0 >= secs * 1000) { resolve(); return; }
       setTimeout(draw, 1000 / fps);
     };
@@ -827,103 +858,107 @@ async function recordVideo() {
   return await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
 }
 
-// Compose the selected frames and go to the result screen.
-async function finishToResult() {
-  // Mã LƯỢT chụp + link QR (động) — đặt trước khi ghép để vẽ đúng QR lên ảnh.
-  const q = CFG.galleryQR || {};
-  state.sessionId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  state.qrUrl = (q.mode === 'session')
-    ? ((q.galleryBase || '') + '#/s/' + state.sessionId)
-    : ((q.galleryBase || '') + '#/');
-  state.framePreviews = {}; state.stickered = false;
-  show('processing');
-  $('#proc-text').textContent = state.mode.kind === 'photo' ? 'Đang ghép khung…' : 'Đang tạo ảnh động…';
-  await wait(60); // let UI paint
-  const out = await composeOutput();
-  showResult(out);
-}
-
-// Hiện kết quả: ảnh/gif qua <img>, video qua <video>. Ẩn công cụ ảnh khi là video.
-function showResult(out) {
-  state.lastOutput = out;
-  state._shareRes = null;
-  const img = $('#result-img'), vid = $('#result-video');
-  const isVideo = out.kind === 'video';
-  const show1 = (el, on) => { if (el) el.style.display = on ? 'block' : 'none'; };
-  const imgOnly = ['#btn-sticker', '#btn-print', '#filter-bar-result', '#consent-row'];
-  imgOnly.forEach((sel) => { const el = $(sel); if (el) el.style.display = isVideo ? 'none' : ''; });
-  const fb = $('#btn-frame');
-  if (fb) fb.style.display = (!isVideo && out.kind !== 'gif' && state.mode && state.mode.kind === 'photo' && modeFrames(state.mode).length > 1) ? '' : 'none';
-  if (state.flow && !(state.flow.gallery && state.flow.gallery.public)) { const cr = $('#consent-row'); if (cr) cr.style.display = 'none'; }   // sự kiện riêng tư
-  updatePrintBtn();
-  if (isVideo) {
-    show1(img, false);
-    if (vid) { vid.src = out.dataUrl; show1(vid, true); vid.play().catch(() => {}); }
-  } else {
-    if (vid) { vid.pause(); vid.removeAttribute('src'); show1(vid, false); }
-    if (img) { img.src = out.dataUrl; show1(img, true); }
-    buildFilterBar($('#filter-bar-result'), () => rerenderResult());
-  }
-  show('result');
-}
-
-// ---- photo selection screen ----
-function openSelectScreen(need) {
-  state.selNeed = need;
-  state.selOrder = [];
-  $('#select-title').textContent = `Chọn ${need} ảnh đẹp nhất (chạm theo thứ tự)`;
+// ---- 4.4 Chọn ảnh ----
+// Lưới 3 cột ô 3:2; mỗi ô = 2 nút anh em (chọn · Chụp lại), không lồng button trong button.
+// Kiểu chụp = chọn → chọn sẵn tất cả (màn này để xem lại + chụp lại từng tấm).
+function selNeed(m = state.mode) { return Math.min(m.select || capTotal(m), (state.captured || []).length || capTotal(m)); }
+function openSelectScreen() {
+  const m = state.mode;
+  if (!m || !state.captured || !state.captured.length) { openCaptureScreen(); return; }
+  const need = selNeed(m), cap = state.captured.length;
+  if (!state.selOrder) state.selOrder = need >= cap ? state.captured.map((_, i) => i) : [];
+  $('#select-sub').textContent = need < cap
+    ? `Chạm để chọn ${need} ảnh · bấm Chụp lại nếu chưa ưng tấm nào`
+    : 'Chưa ưng tấm nào thì bấm Chụp lại trên tấm đó';
+  $('#sel-prev-title').textContent = 'Xem trước bản in · ' + m.name;
   const grid = $('#select-grid');
   grid.innerHTML = '';
   state.captured.forEach((cv, idx) => {
     const cell = document.createElement('div');
-    cell.className = 'select-cell';
-    const img = document.createElement('img');
-    img.src = cv.toDataURL('image/jpeg', 0.7);
-    const ord = document.createElement('div');
-    ord.className = 'order';
-    cell.appendChild(img); cell.appendChild(ord);
-    cell.addEventListener('click', () => toggleSelect(idx));
+    cell.className = 'sel-cell';
+    cell.innerHTML = `<button type="button" class="sel-pick" aria-label="Chọn ảnh ${idx + 1}"><img alt="" src="${shotThumb(cv, 520)}"></button>` +
+      `<span class="sel-order"></span>` +
+      `<button type="button" class="sel-retake" aria-label="Chụp lại ảnh ${idx + 1}"><svg><use href="#i-redo"/></svg>Chụp lại</button>`;
+    cell.querySelector('.sel-pick').addEventListener('click', () => toggleSelect(idx));
+    cell.querySelector('.sel-retake').addEventListener('click', () => retakeOne(idx));
     grid.appendChild(cell);
   });
-  refreshSelOrders();
+  refreshSel();
   show('select');
 }
 function toggleSelect(idx) {
+  state.zoom = {};   // đổi ảnh đã chọn → bỏ độ phóng cũ
   const pos = state.selOrder.indexOf(idx);
   if (pos >= 0) state.selOrder.splice(pos, 1);
-  else { if (state.selOrder.length >= state.selNeed) return; state.selOrder.push(idx); }
-  refreshSelOrders();
+  else { if (state.selOrder.length >= selNeed()) return; state.selOrder.push(idx); }
+  refreshSel();
 }
-function refreshSelOrders() {
-  const cells = [...$('#select-grid').children];
-  cells.forEach((cell, idx) => {
+function refreshSel() {
+  const need = selNeed();
+  [...$('#select-grid').children].forEach((cell, idx) => {
     const pos = state.selOrder.indexOf(idx);
     cell.classList.toggle('picked', pos >= 0);
-    cell.querySelector('.order').textContent = pos >= 0 ? (pos + 1) : '';
+    cell.querySelector('.sel-order').textContent = pos >= 0 ? (pos + 1) : '';
+    cell.querySelector('.sel-pick').setAttribute('aria-pressed', pos >= 0 ? 'true' : 'false');
   });
-  $('#select-count').textContent = `Đã chọn ${state.selOrder.length}/${state.selNeed}`;
-  $('#btn-select-continue').disabled = state.selOrder.length !== state.selNeed;
+  $('#select-count').textContent = `${state.selOrder.length}/${need}`;
+  $('#btn-select-continue').disabled = state.selOrder.length !== need;
+  updateSelPreview();
 }
-$('#btn-select-continue').addEventListener('click', async () => {
+// Ảnh đã chọn theo thứ tự (ô chưa chọn = null → vẽ ô trống trong bản xem trước).
+const pickedFrames = () => Array.from({ length: selNeed() }, (_, i) => (state.selOrder[i] != null ? state.captured[state.selOrder[i]] : null));
+// Bản in thu nhỏ cỡ hiển thị (×devicePixelRatio) — dùng chính composeTemplate như bản in thật.
+async function renderMini(em, cssW, frames) {
+  if (!em || !(em.slots && em.canvas)) return null;
+  const scale = Math.min(1, (cssW * (window.devicePixelRatio || 1)) / em.canvas.w);
+  const c = await composeTemplate(em, { scale, frames, placeholder: true });
+  return c.toDataURL('image/jpeg', 0.88);
+}
+let _selPrevRun = 0;
+async function updateSelPreview() {
+  const run = ++_selPrevRun, em = effectiveMode(), img = $('#sel-preview');
+  const portrait = isPortrait(em);
+  img.classList.toggle('portrait', portrait);
+  try {
+    const url = await renderMini(em, (portrait ? 14.84 : 23.44) * uPx(), pickedFrames());
+    if (run === _selPrevRun && url) img.src = url;
+  } catch (e) { console.warn('[xem trước]', e.message); }
+}
+$('#btn-select-continue').addEventListener('click', () => {
+  if (state.selOrder.length !== selNeed()) return;
   state.rawFrames = state.selOrder.map((i) => state.captured[i]);
-  await finishToResult();
+  openDecor();
 });
-$('#btn-select-retake').addEventListener('click', () => { show('capture'); });
 
-// re-render result when the filter changes on the result screen
-async function rerenderResult(msg, keepPreviews) {
-  show('processing');
-  $('#proc-text').textContent = msg || 'Đang áp bộ lọc…';
-  if (!keepPreviews) state.framePreviews = {};   // bộ lọc đổi → ảnh xem trước các khung cũng đổi
-  state.stickered = false;
-  await wait(40);
-  const out = await composeOutput();
-  state.lastOutput = out;
-  state.sessionAnim = null; // filter changed → rebuild animations on next share
-  state._shareRes = null;   // …và QR/upload mới cho ảnh đã đổi bộ lọc
-  $('#result-img').src = out.dataUrl;
-  show('result');
+// Chụp lại 1 tấm: hộp thoại camera ngay trên màn Chọn ảnh (vẫn có viền nét đứt), thay ĐÚNG tấm N, giữ thứ tự đã chọn.
+async function retakeOne(idx) {
+  if (state.busy) return;
+  const run = state.runId;
+  state.busy = true; state.retaking = true;
+  $('#cam-hint-top').textContent = `Chụp lại ảnh ${idx + 1} · đứng trong khung sáng`;
+  $('#retake-modal').classList.add('show');
+  mountCam($('#retake-host'));
+  try {
+    if (!state.stream && !state.usingCanon) await startCamera();
+    applyLivePreviewFilter();
+    if (await runCountdown(prepSecs(), run)) {
+      const shot = await captureOneShot();
+      if (run === state.runId) {
+        state.captured[idx] = shot;
+        state.zoom = {};
+        state.sessionAnim = null; state.framePreviews = {}; state._shareRes = null;   // GIF / Boomerang / ô khung dùng tấm mới
+      }
+    }
+  } catch (e) { if (run === state.runId) alert('Lỗi chụp lại: ' + e.message); }
+  finally {
+    state.retaking = false;
+    $('#retake-modal').classList.remove('show');
+    $('#cam-hint-top').textContent = 'Đứng trong khung sáng để vào ảnh in';
+    mountCam($('#cam-host'));
+    if (run === state.runId) { state.busy = false; if (_screen === 'select') openSelectScreen(); }
+  }
 }
+$('#retake-cancel').addEventListener('click', () => abortRun());
 
 /* ================= beauty (mịn da + làm nét) ================= */
 const _beautyCache = new Map();
@@ -968,59 +1003,57 @@ function resampleHQ(src, sx, sy, sw, sh, W, H) {
   return out;
 }
 
-// Làm đẹp (cache theo ảnh): MỊN DA CHỈ Ở VÙNG DA, giữ nguyên đường nét (mắt, mi, tóc, viền áo) + sáng da nhẹ.
-// Không làm mờ cả ảnh như bản cũ (phủ bản blur 45% lên toàn ảnh → ảnh in bị mờ).
-// smooth = độ mịn da (0–1), glow = sáng da (0–0.2). Làm nét do printSharpen() đảm nhận ở bước ghép khung.
-function beautifyCanvas(src) {
-  const b = CFG.beauty || {};
-  const w = src.width, h = src.height;
-  const out = newCanvas(w, h), ctx = out.getContext('2d');
-  ctx.drawImage(src, 0, 0);
-  const smooth = Math.min(1, b.smooth || 0), glow = b.glow || 0;
-  if (smooth <= 0 && glow <= 0) return out;
-
-  const r = Math.max(2, Math.round(Math.min(w, h) * 0.006));   // bán kính làm mịn ~ lỗ chân lông / mụn nhỏ
-  const bl = newCanvas(w, h), bg = bl.getContext('2d');
-  bg.filter = `blur(${r}px)`; bg.drawImage(src, 0, 0);
-  const O = ctx.getImageData(0, 0, w, h), od = O.data, B = bg.getImageData(0, 0, w, h).data;
-
-  // 1) mặt nạ màu da (YCbCr) — làm mềm mép mặt nạ để không lộ ranh giới
-  const mask = new ImageData(w, h), md = mask.data;
-  for (let i = 0; i < od.length; i += 4) {
-    const R = od[i], G = od[i + 1], Bc = od[i + 2];
-    const Y = 0.299 * R + 0.587 * G + 0.114 * Bc;
-    const cb = 128 - 0.1687 * R - 0.3313 * G + 0.5 * Bc, cr = 128 + 0.5 * R - 0.4187 * G - 0.0813 * Bc;
-    let m = 1 - ((cb - 104) / 26) ** 2 - ((cr - 150) / 22) ** 2;
-    m = m <= 0 ? 0 : Math.min(1, m * 2.2);
-    if (Y < 45) m *= Y / 45;
-    md[i + 3] = m * 255;
-  }
-  const mc = newCanvas(w, h), mg = mc.getContext('2d'); mg.putImageData(mask, 0, 0);
-  const ms = newCanvas(w, h), msg = ms.getContext('2d'); msg.filter = 'blur(3px)'; msg.drawImage(mc, 0, 0);
-  const M = msg.getImageData(0, 0, w, h).data;
-
-  // 2) trộn: chỉ vùng da + chỉ chỗ phẳng (chênh với bản blur nhỏ) → đường nét giữ nguyên độ sắc
-  for (let i = 0; i < od.length; i += 4) {
-    const m = M[i + 3] / 255;
-    if (m < 0.02) continue;
-    const yo = 0.299 * od[i] + 0.587 * od[i + 1] + 0.114 * od[i + 2];
-    const yb = 0.299 * B[i] + 0.587 * B[i + 1] + 0.114 * B[i + 2];
-    let we = 1 - Math.abs(yo - yb) / 20; we = we <= 0 ? 0 : we * we;
-    const k = Math.min(0.85, smooth) * m * we, lift = 1 + glow * m;
-    for (let c = 0; c < 3; c++) od[i + c] = (od[i + c] + (B[i + c] - od[i + c]) * k) * lift;
-  }
-  ctx.putImageData(O, 0, 0);
-  return out;
+/* ---- Màu ảnh + mịn da (spec mục 15, quy tắc chất lượng R7 mục 16) — dựng bằng WebGL trong color-engine.js ----
+   ảnh gốc → mịn da → Màu chuẩn của luồng → Bộ lọc khách chọn → Sáng/Ấm của khách → ảnh xuất.
+   Cấu hình: CFG.color (giá trị gốc) + state.settings.color[luồng] (nhân viên chỉnh ở ⚙️ Cài đặt → Màu ảnh).
+   state.filter = chip bộ lọc đang chọn { id, name } · state.adj = { b: Sáng −50…50, w: Ấm −50…50, m: Mịn da 0|1|2 }. */
+const COLOR_FLOWS = ['normal', 'birthday', 'event', 'wedding'];
+const colorFlowId = () => (COLOR_FLOWS.includes(state.flowId) ? state.flowId : 'normal');
+function colorCfg(flow = colorFlowId(), settings = state.settings) {
+  const C = CFG.color || {}, saved = ((settings && settings.color) || {})[flow] || {};
+  const filters = {};
+  Object.keys(C.presets || {}).forEach((id) => { filters[id] = (saved.filters && saved.filters[id]) || C.presets[id] || {}; });
+  const sd = saved.smoothDefault != null ? saved.smoothDefault : ((C.smoothDefault || {})[flow]);
+  return { base: saved.base || {}, filters, smoothDefault: Math.max(0, Math.min(2, sd == null ? 1 : +sd || 0)) };
 }
-
-// Return the frame to draw: beautified (cached) when beauty is on, else raw.
-function frameFor(src) {
-  if (!state.beauty) return src;
-  let cached = _beautyCache.get(src);
-  if (!cached) { cached = beautifyCanvas(src); _beautyCache.set(src, cached); }
-  return cached;
+const defaultAdj = () => ({ b: 0, w: 0, m: colorCfg().smoothDefault });
+// Kiểu màu đang áp: 3 lớp chỉnh + mức mịn da. key = dấu vân tay để biết khi nào phải dựng lại ảnh.
+function currentLook() {
+  const cc = colorCfg(), a = state.adj || defaultAdj();
+  const look = { stages: [cc.base, cc.filters[(state.filter && state.filter.id) || 'original'] || {}, { brightness: a.b || 0, warmth: a.w || 0 }], smooth: a.m || 0 };
+  look.key = JSON.stringify(look);
+  return look;
 }
-
+// Dò khuôn mặt (cho mặt nạ mịn da) của các ảnh sắp ghép — chạy 1 lần / ảnh, kết quả giữ theo ảnh.
+async function ensureFaces(frames) {
+  if (!state.beauty || !window.YBColor || !currentLook().smooth) return;
+  await Promise.all((frames || []).filter(Boolean).map((f) => YBColor.faces(f)));
+}
+// Bản XEM TRƯỚC của một ảnh (cạnh dài ≤ CFG.color.previewMaxDim): chỉ để vẽ màn hình cho nhanh. Bản in không dùng bản này.
+function previewProxy(src) {
+  const max = (CFG.color && CFG.color.previewMaxDim) || 1600, k = max / Math.max(src.width, src.height);
+  return k >= 1 ? src : resampleHQ(src, 0, 0, src.width, src.height, Math.round(src.width * k), Math.round(src.height * k));
+}
+// Ảnh để vẽ vào ô: đã chỉnh màu + mịn da (cache theo ảnh + kiểu màu). hq = true → dựng trên ẢNH GỐC (bản in, R7);
+// hq = false → dựng trên bản xem trước. _fw/_fh = kích thước ảnh gốc (giới hạn phóng to tính theo ảnh gốc).
+function frameFor(src, hq = true) {
+  if (!src || !state.beauty || !window.YBColor) return src;
+  const look = currentLook();
+  let e = _beautyCache.get(src);
+  if (!e) { e = {}; _beautyCache.set(src, e); }
+  if (!hq && !e.proxy) e.proxy = previewProxy(src);
+  const base = hq ? src : e.proxy, slot = hq ? 'hi' : 'lo';
+  const faces = look.smooth ? YBColor.facesCached(src) : null;
+  const key = look.key + (faces ? '|f' : '');
+  if (!e[slot] || e[slot].key !== key) {
+    const out = YBColor.process(base, look, faces);
+    out._fw = src.width; out._fh = src.height;
+    e[slot] = { key, canvas: out };
+  }
+  return e[slot].canvas;
+}
+// Ghép bản in xong → bỏ bản đã chỉnh cỡ ảnh gốc (mỗi tấm ~100 MB với máy ảnh 24 MP); bản xem trước vẫn giữ.
+function dropHiResCache() { _beautyCache.forEach((e) => { delete e.hi; }); }
 /* ================= composition ================= */
 
 function roundRectPath(ctx, x, y, w, h, r) {
@@ -1039,14 +1072,24 @@ function roundRectPath(ctx, x, y, w, h, r) {
 // (vd soft-light cam / xanh) để ấm / mát mà không đổi màu da như hue-rotate.
 // Chất lượng: cắt đúng vùng cover từ ảnh gốc → thu nhỏ từng nấc (resampleHQ) về ĐÚNG kích thước ô → bộ lọc + ánh màu
 // → làm nét cho bản in (printSharpen, CFG.output.sharpen) → dán vào khung. Ảnh nhỏ (thumb < 300×300) bỏ qua làm nét cho nhanh.
-function drawCover(ctx, src, dx, dy, dw, dh, filter, radius = 0) {
+// zoom = { s, ox, oy } (phóng to bằng 2 ngón ở màn Trang trí): s = độ phóng 1–zMaxFor(), ox/oy = độ dời theo tỉ lệ ô ảnh.
+function drawCover(ctx, src, dx, dy, dw, dh, filter, radius = 0, zoom = null) {
   const filterCss = filter && typeof filter === 'object' ? filter.css : filter;
   const tint = filter && typeof filter === 'object' ? filter.tint : null;
-  const W = Math.max(1, Math.round(dw)), H = Math.max(1, Math.round(dh));
+  const k = Math.abs(ctx.getTransform().a) || 1;   // bản thu nhỏ (composeTemplate scale) → dựng ô đúng số pixel thật
+  const W = Math.max(1, Math.round(dw * k)), H = Math.max(1, Math.round(dh * k));
   const sw = src.width, sh = src.height;
   const scale = Math.max(W / sw, H / sh);
   const cw = W / scale, ch = H / scale;
-  const cell = resampleHQ(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, W, H);
+  let cx0 = (sw - cw) / 2, cy0 = (sh - ch) / 2, cw2 = cw, ch2 = ch;
+  if (zoom && (zoom.s > 1 || zoom.ox || zoom.oy)) {   // vùng cắt nhỏ lại theo độ phóng, tâm dời ngược hướng kéo
+    // R7: chặn lần cuối theo px in thật của ô (dw×dh) — vd khách phóng xong rồi đổi sang khung có ô lớn hơn.
+    const zs = Math.max(1, Math.min(zoom.s || 1, (src._fw || sw) / dw, (src._fh || sh) / dh));
+    cw2 = cw / zs; ch2 = ch / zs;
+    cx0 = Math.max(0, Math.min(sw - cw2, sw / 2 - (zoom.ox || 0) * cw / zs - cw2 / 2));
+    cy0 = Math.max(0, Math.min(sh - ch2, sh / 2 - (zoom.oy || 0) * ch / zs - ch2 / 2));
+  }
+  const cell = resampleHQ(src, cx0, cy0, cw2, ch2, W, H);
   let out = cell;
   if (filterCss && filterCss !== 'none') {
     out = newCanvas(W, H);
@@ -1063,7 +1106,7 @@ function drawCover(ctx, src, dx, dy, dw, dh, filter, radius = 0) {
     og.restore();
   }
   const sharp = CFG.output && CFG.output.sharpen != null ? CFG.output.sharpen : 0.8;
-  if (W * H >= 90000) printSharpen(og, W, H, sharp);
+  if (k === 1 && W * H >= 90000) printSharpen(og, W, H, sharp);   // bản xem trước (thu nhỏ) bỏ làm nét cho nhanh
   ctx.save();
   if (radius > 0) roundRectPath(ctx, dx, dy, dw, dh, radius);
   else { ctx.beginPath(); ctx.rect(dx, dy, dw, dh); }
@@ -1268,8 +1311,9 @@ function getFrameById(id) {
   id = frameAlias(id);
   if (!id) return null;
   for (const m of CFG.modes) { const f = (Array.isArray(m.frames) ? m.frames : []).find((x) => x.id === id); if (f) return f; }
-  const f = (CFG.eventFrames || []).find((x) => x.id === id);
-  if (!f) console.warn('[sự kiện] không có khung', id);
+  const f = (CFG.eventFrames || []).find((x) => x.id === id)
+    || Object.values(CFG.flowFrames || {}).reduce((hit, list) => hit || list.find((x) => x.id === id), null);
+  if (!f) console.warn('[khung] không có khung', id);
   return f || null;
 }
 // Khung của sự kiện cho 1 kiểu chụp; không có khung hợp lệ → khung mặc định của kiểu đó (không bao giờ kẹt).
@@ -1370,26 +1414,141 @@ async function loadExternalEventFrames() {
     list.forEach((f) => { if (f && f.id && !ids.has(f.id)) { CFG.eventFrames.push(f); ids.add(f.id); } });
   } catch (_e) {}
 }
-let _flowKey = null;
-// Áp luồng đang bật (giao diện + khung). Gọi ở màn chờ; nếu đang có khách → để dành tới khi về màn chờ.
+/* ================= NHIỀU LUỒNG CHỤP (YoungBooth_UI_Redesign_Spec.md mục 11) =================
+   Cấu hình (booth-settings.json, sửa trong ⚙️ Cài đặt → Luồng chụp): flows { default, enabled { normal, birthday, wedding } }
+   + eventMode { enabled, activeEventId } cho luồng Sự kiện (hồ sơ sự kiện, webadmin dùng chung).
+   Chỉ 1 luồng bật → Màn chờ vào thẳng luồng đó. Từ 2 luồng → Màn chờ → "Hôm nay bạn chụp cho dịp gì?".
+   state.flow = luồng đang chạy (null = Normal); state.flowId = id luồng. Đổi cấu hình chỉ áp ở màn chờ. */
+const FLOW_DEFS = [
+  { id: 'normal', name: 'Normal', label: 'Thường ngày', desc: 'Chụp vui cùng bạn bè, gia đình', icon: 'i-cam' },
+  { id: 'birthday', name: 'Birthday', label: 'Sinh nhật', desc: 'Khung riêng cho tiệc sinh nhật', icon: 'i-cake' },
+  { id: 'event', name: 'Event', label: 'Sự kiện', desc: 'Khung riêng của sự kiện', icon: 'i-star' },
+  { id: 'wedding', name: 'Wedding', label: 'Đám cưới', desc: 'Khung riêng cho tiệc cưới', icon: 'i-rings' },
+];
+CFG.flowFrames = { birthday: [], wedding: [] };
+// Máy chưa từng lưu flows → suy từ eventMode cũ (đang bật sự kiện = chỉ chạy sự kiện, giữ đúng hành vi trước đây).
+function flowCfg(settings = state.settings) {
+  const s = settings || {}, em = s.eventMode || {}, f = s.flows;
+  const on = f && f.enabled
+    ? { normal: f.enabled.normal !== false, birthday: !!f.enabled.birthday, wedding: !!f.enabled.wedding }
+    : { normal: !em.enabled, birthday: false, wedding: false };
+  on.event = !!em.enabled;
+  let def = (f && f.default) || (em.enabled ? 'event' : 'normal');
+  if (!on[def]) def = 'normal';
+  on[def] = true;   // luồng mặc định luôn bật
+  return { def, on, activeEventId: em.activeEventId || '' };
+}
+// Luồng khách thấy, luồng mặc định đứng đầu. Sự kiện chỉ tính khi hồ sơ hợp lệ; không còn luồng nào → Normal.
+function enabledFlows(settings = state.settings) {
+  const c = flowCfg(settings);
+  const ok = (id) => !!c.on[id] && (id !== 'event' || !!activeEvent(settings));
+  let ids = FLOW_DEFS.map((d) => d.id).filter(ok);
+  if (!ids.length) ids = ['normal'];
+  const def = ids.includes(c.def) ? c.def : (ids.includes('normal') ? 'normal' : ids[0]);
+  return [def].concat(ids.filter((id) => id !== def)).map((id) => FLOW_DEFS.find((d) => d.id === id));
+}
+const flowFramesOf = (id, modeId) => ((CFG.flowFrames || {})[id] || []).filter((f) => !modeId || f.mode === modeId);
+// Sinh nhật / Đám cưới: dựng "hồ sơ" từ khung riêng của luồng — cùng khuôn với hồ sơ sự kiện để dùng chung cách chọn khung,
+// chữ, thanh toán (kind: 'flow' = không phải sự kiện thật). Kiểu chụp = các kiểu có khung riêng; chưa có khung nào → đủ 4 kiểu
+// (dùng khung mặc định của kiểu, Cài đặt có cảnh báo).
+function makeFlowObj(id, settings = state.settings) {
+  if (id === 'normal') return null;
+  if (id === 'event') return activeEvent(settings);
+  const def = FLOW_DEFS.find((d) => d.id === id);
+  const photo = CFG.modes.filter((m) => m.kind === 'photo' && !m.mergeInto);
+  const withFrames = photo.filter((m) => flowFramesOf(id, m.id).length);
+  const frames = {};
+  photo.forEach((m) => { frames[m.id] = flowFramesOf(id, m.id).map((f) => f.id); });
+  const pay = (settings && settings.payment) || {};
+  return { id, kind: 'flow', name: def.label, _modes: withFrames.length ? withFrames : photo, frames, defaultFrame: {},
+    texts: {}, payment: { enabled: !!pay.enabled }, allowAnimated: false, print: {}, gallery: { public: true },
+    theme: { style: 'youngbooth' }, home: { title: def.label } };
+}
+// Mã sự kiện gửi cho main (thư mục lưu ảnh, thanh toán, gallery riêng) — chỉ hồ sơ sự kiện thật.
+const eventIdOf = () => (state.flow && state.flow.kind !== 'flow' ? state.flow.id : undefined);
+async function loadFlowFrames() {
+  if (!window.booth.flowFrames) return;
+  try { const r = await window.booth.flowFrames(); if (r && typeof r === 'object') CFG.flowFrames = Object.assign({ birthday: [], wedding: [] }, r); } catch (_e) {}
+}
+
+let _flowKey = null, _thumbChain = Promise.resolve();
+state.thumbCache = {};
+// Áp cấu hình luồng ở màn chờ. Nhiều luồng → màn chờ chung (Normal), khách chọn dịp sau khi chạm Bắt đầu.
 function applyFlow(force) {
-  const ev = activeEvent();
-  const key = ev ? JSON.stringify(ev) : '';
+  const list = enabledFlows();
+  const homeId = list.length === 1 ? list[0].id : 'normal';
+  const home = list.length === 1 ? makeFlowObj(homeId) : null;
+  const key = JSON.stringify([list.map((d) => d.id), home, CFG.flowFrames]);
   state.flowPending = false;
-  if (!force && key === _flowKey) return;
-  _flowKey = key; state.flow = ev;
-  applyEventTheme(ev);
-  renderEventHome(ev);
-  state.modeThumbs = {}; state.flowFan = null;
+  state.flowList = list;
+  if (!force && key === _flowKey) {   // cấu hình không đổi: chỉ trả về luồng của màn chờ (khách trước có thể đã chọn dịp khác)
+    if (state.flowId !== state.homeFlowId) setFlow(state.homeFlow, state.homeFlowId);
+    return;
+  }
+  _flowKey = key; state.thumbCache = {};
+  state.homeFlow = home; state.homeFlowId = homeId;
+  renderEventHome(home);
+  setFlow(home, homeId);
+}
+// Đổi luồng đang chạy: giao diện, chip màn chờ, thẻ kiểu chụp + ảnh mẫu khung (dựng 1 lần cho mỗi luồng, lần lượt).
+function setFlow(obj, id) {
+  state.flow = obj; state.flowId = id;
+  applyEventTheme(obj);
+  const cached = state.thumbCache[id];
+  state.modeThumbs = cached ? cached.thumbs : {}; state.flowFan = cached ? cached.fan : null;
   renderHomeFan();
+  renderHomeChips();
   buildModeGrid();
   resetConsent();
   updatePrintBtn();
-  buildModeThumbs().then(() => { buildModeGrid(); renderHomeFan(); }).catch(() => {});
+  if (cached) return;
+  _thumbChain = _thumbChain.then(async () => {
+    if (state.flowId !== id || state.thumbCache[id]) return;
+    await buildModeThumbs();
+    if (state.flowId !== id) return;
+    state.thumbCache[id] = { thumbs: state.modeThumbs, fan: state.flowFan };
+    buildModeGrid(); renderHomeFan();
+  }).catch(() => {});
 }
 function maybeApplyFlow() {
   const atHome = screens.home && screens.home.classList.contains('active');
   if (atHome && !state.busy) applyFlow(); else state.flowPending = true;
+}
+const multiFlow = () => (state.flowList || []).length >= 2;
+const eventName = () => { const ev = activeEvent(); return ev ? ev.name : ''; };
+// Màn "Hôm nay bạn chụp cho dịp gì?": thẻ các luồng đang bật, luồng mặc định đứng đầu + viền nổi bật.
+function openOccasion() {
+  if (state.flowId !== 'normal' || state.flow) setFlow(null, 'normal');
+  const grid = $('#occ-grid'), list = state.flowList || [];
+  grid.style.setProperty('--n', Math.min(4, list.length));
+  grid.innerHTML = '';
+  list.forEach((d, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'occ-card' + (i === 0 ? ' def' : '');
+    const n = d.id === 'normal' ? CFG.modes.filter((m) => m.kind === 'photo' && !m.mergeInto).length : 0;
+    b.innerHTML = `<span class="ill occ-${d.id}"><svg><use href="#${d.icon}"/></svg></span>` +
+      `<span class="row"><span class="nm">${esc(d.label)}</span>${n ? `<span class="badge">${n} kiểu chụp</span>` : ''}</span>` +
+      `<span class="d">${esc(d.id === 'event' ? (eventName() || d.desc) : d.desc)}</span>`;
+    b.addEventListener('click', () => pickOccasion(d.id));
+    grid.appendChild(b);
+  });
+  show('occasion');
+}
+function pickOccasion(id) {
+  setFlow(makeFlowObj(id), id);
+  enterFlow();
+}
+// Nút bắt đầu: nhiều luồng → chọn dịp; 1 luồng → chọn kiểu chụp (luồng chỉ có 1 kiểu → vào chụp luôn).
+function startFlow() {
+  buildSourceBar();
+  if (multiFlow()) { openOccasion(); return; }
+  enterFlow();
+}
+function enterFlow() {
+  const list = flowModes();
+  if (state.flow && list.length === 1) { chooseMode(list[0]); return; }
+  buildModeGrid(); show('mode');
 }
 // Sự kiện giao diện riêng (theme.style = 'custom')? Mặc định giữ giao diện YoungBooth như luồng thường.
 const customUI = (ev) => !!(ev && ev.theme && ev.theme.style === 'custom');
@@ -1438,29 +1597,19 @@ function renderEventHome(ev) {
   box.querySelectorAll('img').forEach((im) => im.addEventListener('error', () => im.remove()));
   $('#btn-ev-start').addEventListener('click', startFlow);
 }
-// Nút bắt đầu: chọn kiểu chụp; sự kiện chỉ có 1 kiểu → vào chụp luôn.
-function startFlow() {
-  const list = flowModes();
-  buildSourceBar();
-  if (state.flow && list.length === 1) { chooseMode(list[0]); return; }
-  buildModeGrid(); show('mode');
-}
 // Giới hạn số lần In mỗi lượt (sự kiện). 0 = không giới hạn.
 function printLimit() {
   const p = state.flow && state.flow.print;
   const n = p ? Number(p.maxPrintsPerSession) || 0 : 0;
   return n > 0 ? n : 0;
 }
+const printsLeft = () => { const lim = printLimit(); return lim ? Math.max(0, lim - (state.printCount || 0)) : Infinity; };
 function updatePrintBtn() {
-  const lim = printLimit();
-  ['#btn-print', '#se-print'].forEach((sel) => {
-    const b = $(sel);
-    if (!b) return;
-    if (!lim) { b.disabled = false; setLbl(b, 'In ảnh'); return; }
-    const left = Math.max(0, lim - (state.printCount || 0));
-    b.disabled = left === 0;
-    setLbl(b, left ? `In ảnh (còn ${left})` : 'Đã in đủ số bản');
-  });
+  const b = $('#btn-print');
+  if (!b) return;
+  const left = printsLeft();
+  b.disabled = left === 0;
+  setLbl(b, left === 0 ? 'Đã in đủ' : 'In ảnh');
 }
 
 // Font tiếng Việt nhúng sẵn — nạp trước khi vẽ chữ lên canvas (canvas không tự đợi font → vẽ bằng font dự phòng).
@@ -1486,64 +1635,419 @@ function ensureFrameFonts() {
   return Promise.all(_fontLoads.values());
 }
 
-// Ảnh xem trước = ảnh THẬT của khách ghép vào khung đó (cache theo frameId trong lượt).
+/* ================= 4.5 TRANG TRÍ / CHỌN KHUNG =================
+   Bên trái: bản in xem trước lớn (ngang 600px · dọc 300px) + lớp sticker đặt theo % toạ độ (đúng vị trí ở mọi cỡ).
+   Panel phải: 3 tab Khung / Bộ lọc / Sticker. Khung = bản in thu nhỏ THẬT (ảnh khách + bộ lọc đang chọn).
+   Luồng sự kiện: tab Khung chỉ có khung sự kiện của kiểu đó; chỉ 1 khung → ẩn tab Khung. */
+const _decorRun = { main: 0, tiles: 0 };
+function openDecor() {
+  const m = state.mode;
+  if (!m) return;
+  const frames = modeFrames(m), showFrames = frames.length > 1;
+  const tabs = $('#decor-tabs');
+  tabs.querySelector('[data-tab="frame"]').hidden = !showFrames;
+  tabs.classList.toggle('n2', !showFrames);
+  if (!state.decorTab || (state.decorTab === 'frame' && !showFrames)) state.decorTab = showFrames ? 'frame' : 'filter';
+  $('#decor-stage').classList.toggle('portrait', isPortrait(effectiveMode()));
+  show('decor');
+  renderDecorTabs();
+  renderDecorFilters();
+  renderStickerPicker();
+  renderStickers();
+  updatePrintBtn();
+  renderCopies();
+  state.zoomSlot = -1; showRing(null); renderZoomUI();
+  renderDecorPreview();
+  renderDecorFrames();
+}
+function renderDecorTabs() {
+  $('#decor-tabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === state.decorTab ? 'true' : 'false'));
+  document.querySelectorAll('.decor-pane').forEach((p) => p.classList.toggle('show', p.dataset.pane === state.decorTab));
+}
+$('#decor-tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-tab]');
+  if (!b || b.hidden) return;
+  state.decorTab = b.dataset.tab;
+  renderDecorTabs();
+});
+// Bản in lớn: vẽ ở đúng cỡ hiển thị (nhanh); bản in thật dựng lại full 300 dpi khi bấm In ảnh.
+async function renderDecorPreview() {
+  const run = ++_decorRun.main, em = effectiveMode(), stage = $('#decor-stage');
+  stage.classList.toggle('portrait', isPortrait(em));
+  try {
+    const url = await renderMini(em, (isPortrait(em) ? 23.44 : 46.88) * uPx());
+    if (run === _decorRun.main && url) $('#decor-img').src = url;
+  } catch (e) { console.warn('[trang trí]', e.message); }
+}
+// Ô khung thu nhỏ (ngang 130px · dọc 76px), cache theo khung + bộ lọc trong lượt.
 async function framePreview(m, f) {
-  if (state.framePreviews[f.id]) return state.framePreviews[f.id];
-  if (!state.rawFrames || !state.rawFrames.length) return null;
+  const key = f.id + '|' + currentLook().key;
+  if (state.framePreviews[key]) return state.framePreviews[key];
   const em = applyFrame(m, f);
   if (em.overlay) { try { await loadImage(em.overlay); } catch (_e) { console.warn('[frame] thiếu PNG', f.id, em.overlay); return 'missing'; } }
   try {
-    const c = await composeTemplate(em);
-    const k = 420 / Math.max(c.width, c.height);
-    const t = document.createElement('canvas'); t.width = Math.round(c.width * k); t.height = Math.round(c.height * k);
-    t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
-    return (state.framePreviews[f.id] = t.toDataURL('image/jpeg', 0.72));
+    const url = await renderMini(em, (isPortrait(em) ? 5.94 : 10.16) * uPx());
+    return url ? (state.framePreviews[key] = url) : null;
   } catch (e) { console.warn('[frame]', f.id, e.message); return null; }
 }
-let _pickerRun = 0;
-async function openFramePicker() {
-  const m = state.mode;
-  if (!m || !state.lastOutput) return;
-  const run = ++_pickerRun;
+async function renderDecorFrames() {
+  const m = state.mode, box = $('#decor-frames');
+  if (!m) return;
+  const run = ++_decorRun.tiles;
   const list = modeFrames(m), cur = currentFrame(m);
-  $('#frame-picker-title').textContent = `Chọn khung — ${m.name}` + (state.flow ? ` · ${state.flow.name}` : '');
-  const hiddenN = state.flow ? 0 : modeFrames(m, true).length - list.length;
-  $('#frame-pick-note').textContent = hiddenN ? `${hiddenN} khung dịp lễ / sự kiện đang ẩn.` : '';
-  const grid = $('#frame-grid');
-  grid.innerHTML = '';
+  box.innerHTML = '';
   const tiles = list.map((f) => {
     const em = applyFrame(m, f);
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'frame-tile' + (f.id === cur.id ? ' on' : '');
-    const ar = em.canvas ? `${em.canvas.w} / ${em.canvas.h}` : '2 / 3';
-    b.innerHTML = `<span class="ph" style="aspect-ratio:${ar}"><img alt="" src="${esc(f.thumb || em.overlay || '')}"></span>` +
-      `<span class="nm">${esc(f.name)}</span>` +
-      `<span class="meta">${f.id === cur.id ? '<em class="tag now"><svg><use href="#i-check"/></svg>Đang dùng</em>' : ''}` +
-      `${frameGroupKey(f) ? '<em class="tag">Dịp lễ / sự kiện</em>' : ''}</span>`;
-    const im = b.querySelector('img');
-    im.addEventListener('error', () => { im.style.visibility = 'hidden'; });   // thumb/overlay chưa có → ô trống, không hiện icon ảnh vỡ
+    b.className = 'frame-tile' + (cur && f.id === cur.id ? ' on' : '');
+    b.dataset.id = f.id;
+    b.innerHTML = `<span class="ph"><img class="${isPortrait(em) ? 'portrait' : ''}" alt=""></span><span class="nm">${esc(f.name)}</span>`;
     b.addEventListener('click', () => pickFrame(f));
-    grid.appendChild(b);
-    return { f, b, im };
+    box.appendChild(b);
+    return { f, b };
   });
-  $('#frame-picker').classList.add('show');
-  for (const { f, b, im } of tiles) {   // thay dần bằng ảnh thật của khách (không chặn giao diện)
-    if (run !== _pickerRun || !$('#frame-picker').classList.contains('show')) return;
+  for (const { f, b } of tiles) {   // thay dần bằng ảnh thật của khách (không chặn giao diện)
+    if (run !== _decorRun.tiles) return;
     const url = await framePreview(m, f);
-    if (url === 'missing') { b.classList.add('missing'); b.disabled = true; b.querySelector('.meta').innerHTML = '<em class="tag warn">Thiếu file khung</em>'; }
-    else if (url) im.src = url;
+    if (run !== _decorRun.tiles) return;
+    if (url === 'missing') { b.classList.add('missing'); b.disabled = true; b.querySelector('.nm').textContent = f.name + ' · thiếu file'; }
+    else if (url) b.querySelector('img').src = url;
   }
 }
-function closeFramePicker() { _pickerRun++; $('#frame-picker').classList.remove('show'); }
-async function pickFrame(f) {
+function pickFrame(f) {
   const cur = currentFrame();
-  if (cur && f.id === cur.id) { closeFramePicker(); return; }
-  if (state.stickered && !(await askConfirm('Đổi khung sẽ xoá sticker đã dán. Tiếp tục?'))) return;
-  state.frameId = f.id;
-  closeFramePicker();
-  await rerenderResult('Đang đổi khung…', true);
+  if (cur && f.id === cur.id) return;
+  state.frameId = f.id;   // sticker + độ phóng giữ nguyên
+  showRing(null);
+  $('#decor-frames').querySelectorAll('.frame-tile').forEach((t) => t.classList.toggle('on', t.dataset.id === f.id));
+  renderDecorPreview();
 }
+// Chip đang chọn đảo màu thành trắng trên ink (không nhầm với khung đang chọn).
+// Dưới chip: "Chỉnh nhanh" của khách — Sáng (−50…50) · Ấm (−50…50) · Mịn da (Tắt / Nhẹ / Vừa) + "Về mặc định" (spec 15.1).
+// Khách KHÔNG có lối vào 15 thanh của nhân viên.
+const SMOOTH_NAMES = ['Tắt', 'Nhẹ', 'Vừa'];
+const ADJ_DEFS = [
+  ['b', 'Sáng', -50, 50, (v) => (v > 0 ? '+' : '') + v],
+  ['w', 'Ấm', -50, 50, (v) => (v > 0 ? '+' : '') + v],
+  ['m', 'Mịn da', 0, 2, (v) => SMOOTH_NAMES[v] || SMOOTH_NAMES[0]],
+];
+function lookChanged(final) {   // đang kéo: chỉ vẽ lại bản lớn · thả tay / đổi chip: dựng lại cả ô khung thu nhỏ
+  state.sessionAnim = null;     // màu áp cho cả GIF / Boomerang
+  schedulePreview();
+  if (final) { state.framePreviews = {}; renderDecorFrames(); }
+}
+function renderDecorFilters() {
+  const box = $('#decor-filters');
+  if (!state.adj) state.adj = defaultAdj();
+  if (!decorFilters().some((f) => state.filter && f.id === state.filter.id)) state.filter = decorFilters()[0];
+  box.innerHTML = '';
+  const chips = document.createElement('div');
+  chips.className = 'filter-chips';
+  decorFilters().forEach((f) => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'filter-chip' + (state.filter && f.id === state.filter.id ? ' active' : '');
+    chip.textContent = f.name;
+    chip.addEventListener('click', () => {
+      if (state.filter && state.filter.id === f.id) return;
+      state.filter = f;
+      chips.querySelectorAll('.filter-chip').forEach((c) => c.classList.toggle('active', c === chip));
+      lookChanged(true);
+    });
+    chips.appendChild(chip);
+  });
+  box.appendChild(chips);
+
+  const adj = document.createElement('div');
+  adj.className = 'adj-box';
+  adj.innerHTML = '<div class="adj-head"><span class="overline">Chỉnh nhanh</span><button type="button" class="adj-reset" id="adj-reset">Về mặc định</button></div>';
+  const sync = () => {
+    const d = defaultAdj(), a = state.adj;
+    adj.querySelector('#adj-reset').disabled = a.b === d.b && a.w === d.w && a.m === d.m;
+    ADJ_DEFS.forEach(([k, , , , fmt]) => {
+      adj.querySelector(`[data-adj="${k}"]`).value = a[k];
+      adj.querySelector(`[data-adj-val="${k}"]`).textContent = fmt(a[k]);
+    });
+  };
+  ADJ_DEFS.forEach(([k, label, min, max]) => {
+    const row = document.createElement('label');
+    row.className = 'adj-row';
+    row.innerHTML = `<span class="adj-top"><span>${label}</span><span class="adj-val" data-adj-val="${k}"></span></span>` +
+      `<input type="range" min="${min}" max="${max}" step="1" data-adj="${k}" aria-label="${label}">`;
+    const inp = row.querySelector('input');
+    inp.addEventListener('input', () => { state.adj[k] = +inp.value; sync(); lookChanged(false); });
+    inp.addEventListener('change', () => lookChanged(true));
+    adj.appendChild(row);
+  });
+  adj.querySelector('#adj-reset').addEventListener('click', () => { state.adj = defaultAdj(); sync(); lookChanged(true); });
+  box.appendChild(adj);
+  sync();
+}
+
+// ---- Sticker: bấm để dán · chạm để chọn · kéo để đổi chỗ · núm góc để đổi cỡ ----
+// state.stickers = [{ src, x, y, w, rot }] — x, y = tâm theo tỉ lệ tờ in (0–1); w = bề rộng theo tỉ lệ bề rộng tờ.
+function stickerImages() { return ((CFG.stickers && CFG.stickers.images) || []).slice(); }   // màn khách không dùng emoji (R4)
+function renderStickerPicker() {
+  const box = $('#decor-stickers');
+  box.innerHTML = '';
+  const list = stickerImages();
+  if (!list.length) { box.innerHTML = '<p class="pane-empty">Chưa có bộ sticker.</p>'; return; }
+  list.forEach((src) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Dán sticker');
+    b.innerHTML = `<img alt="" src="${esc(src)}">`;
+    b.addEventListener('click', () => addSticker(src));
+    box.appendChild(b);
+  });
+}
+function addSticker(src) {
+  const portrait = isPortrait(effectiveMode());
+  const n = state.stickers.length;
+  const st = { src, x: 0.5 + ((n % 3) - 1) * 0.08, y: 0.42 + ((n % 2) ? 0.06 : 0), w: portrait ? 0.3 : 0.18, rot: 0 };
+  state.stickers.push(st);
+  state.stickerSel = st;
+  renderStickers();
+}
+function renderStickers() {
+  const layer = $('#decor-layer');
+  layer.querySelectorAll('.dst').forEach((d) => d.remove());
+  (state.stickers || []).forEach((st) => {
+    const el = document.createElement('div');
+    el.className = 'dst' + (st === state.stickerSel ? ' on' : '');
+    el.innerHTML = `<img alt="" src="${esc(st.src)}"><span class="rz" aria-hidden="true"><svg><use href="#i-resize"/></svg></span>`;
+    placeSticker(el, st);
+    el.addEventListener('pointerdown', (e) => dragSticker(e, st, el, e.target.closest('.rz') ? 'resize' : 'move'));
+    layer.appendChild(el);
+  });
+  $('#decor-undo').disabled = !state.stickers.length;
+  $('#decor-del').disabled = !state.stickerSel;
+}
+function placeSticker(el, st) {
+  el.style.left = (st.x * 100) + '%';
+  el.style.top = (st.y * 100) + '%';
+  el.style.width = (st.w * 100) + '%';
+  el.style.transform = `translate(-50%, -50%) rotate(${st.rot || 0}deg)`;
+}
+function dragSticker(e, st, el, type) {
+  e.preventDefault(); e.stopPropagation();
+  if (state.stickerSel !== st) {
+    state.stickerSel = st;
+    $('#decor-layer').querySelectorAll('.dst').forEach((d) => d.classList.toggle('on', d === el));
+    $('#decor-del').disabled = false;
+  }
+  const r = $('#decor-stage').getBoundingClientRect();
+  const fx = (e.clientX - r.left) / r.width - st.x, fy = (e.clientY - r.top) / r.height - st.y;
+  try { el.setPointerCapture(e.pointerId); } catch (_e) {}
+  const move = (ev) => {
+    const px = (ev.clientX - r.left) / r.width, py = (ev.clientY - r.top) / r.height;
+    if (type === 'move') { st.x = Math.max(0, Math.min(1, px - fx)); st.y = Math.max(0, Math.min(1, py - fy)); }
+    else {
+      const d = Math.max(Math.abs(px - st.x) * r.width, Math.abs(py - st.y) * r.height);
+      st.w = Math.max(0.05, Math.min(0.9, (d * 2) / r.width));
+    }
+    placeSticker(el, st);
+  };
+  const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); };
+  el.addEventListener('pointermove', move);
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+}
+// ---- Số bản in (mặc định 1, + / −) — chọn trước khi bấm In ảnh ----
+// Tối đa CFG.maxCopies; sự kiện giới hạn in (maxPrintsPerSession) → không vượt số bản còn lại của lượt.
+const maxCopiesNow = () => Math.max(0, Math.min(CFG.maxCopies || 10, printsLeft()));
+function renderCopies() {
+  const max = maxCopiesNow();
+  state.copies = Math.max(max ? 1 : 0, Math.min(state.copies || 1, max));
+  $('#copies-val').textContent = state.copies;
+  $('#copies-dec').disabled = state.copies <= 1;
+  $('#copies-inc').disabled = state.copies >= max;
+  const lim = printLimit();
+  $('#copies-note').textContent = lim ? (max > 0 ? `Còn ${printsLeft()} bản in cho lượt này` : 'Đã in đủ số bản của sự kiện') : '';
+}
+$('#copies-inc').addEventListener('click', () => { state.copies = (state.copies || 1) + 1; renderCopies(); });
+$('#copies-dec').addEventListener('click', () => { state.copies = (state.copies || 1) - 1; renderCopies(); });
+
+// ---- Phóng to bằng 2 ngón trên ảnh (chỉ kiểu ảnh; GIF / Boomerang không có) ----
+// Chụm/mở 2 ngón = phóng 1–3 lần quanh điểm giữa 2 ngón · 1 ngón kéo = chọn phần muốn giữ · chạm đúp = đặt lại.
+// state.zoom[i] = { s, ox, oy } theo ẢNH thứ i đã chọn (Nhật Ký: 2 dải cùng 1 ảnh đổi cùng nhau). Bản in thật dùng chung số này.
+// R7 (spec 16.2): độ phóng tối đa tính theo ẢNH THẬT, không cố định 3× — không cho phóng tới mức phải kéo giãn
+// điểm ảnh khi in: zMax = min(3, ảnh / ô in @300dpi). Ảnh fi nằm ở nhiều ô (Nhật Ký) → lấy ô lớn nhất.
+const ZCAP = 3;
+function zMaxFor(fi) {
+  const em = effectiveMode(), frames = state.rawFrames || [], src = frames[fi];
+  if (!em || !em.slots || !src) return 1;
+  let zm = ZCAP;
+  em.slots.forEach((s, i) => { if (i % frames.length === fi) zm = Math.min(zm, src.width / s.w, src.height / s.h); });
+  return Math.max(1, zm);
+}
+let ZG = null, _lastTap = null, _pvBusy = false, _pvAgain = false, _zAtMax = false;
+async function schedulePreview() {   // vẽ lại bản lớn khi đang thao tác: không chồng lệnh vẽ
+  if (_pvBusy) { _pvAgain = true; return; }
+  _pvBusy = true;
+  try { do { _pvAgain = false; await renderDecorPreview(); } while (_pvAgain); } finally { _pvBusy = false; }
+}
+function zClamp(z, zmax) {
+  const s = Math.max(1, Math.min(zmax, z.s)), m = (s - 1) / 2, c = (v) => Math.max(-m, Math.min(m, v));
+  return { s, ox: c(z.ox), oy: c(z.oy) };
+}
+// Ô ảnh dưới điểm chạm (toạ độ px in của khung đang chọn).
+function slotAt(clientX, clientY) {
+  const em = effectiveMode(), r = $('#decor-stage').getBoundingClientRect();
+  if (!em || !em.slots || !em.canvas || !r.width) return null;
+  const px = (clientX - r.left) / r.width * em.canvas.w, py = (clientY - r.top) / r.height * em.canvas.h;
+  const i = em.slots.findIndex((s) => px >= s.x && px <= s.x + s.w && py >= s.y && py <= s.y + s.h);
+  if (i < 0) return null;
+  const s = em.slots[i], kx = r.width / em.canvas.w, ky = r.height / em.canvas.h;
+  return { i, fi: i % Math.max(1, (state.rawFrames || []).length), em,
+    rect: { left: r.left + s.x * kx, top: r.top + s.y * ky, width: s.w * kx, height: s.h * ky },
+    pct: { l: s.x / em.canvas.w * 100, t: s.y / em.canvas.h * 100, w: s.w / em.canvas.w * 100, h: s.h / em.canvas.h * 100 } };
+}
+function showRing(hit) {
+  const ring = $('#slot-ring');
+  ring.hidden = !hit;
+  if (!hit) return;
+  Object.assign(ring.style, { left: hit.pct.l + '%', top: hit.pct.t + '%', width: hit.pct.w + '%', height: hit.pct.h + '%' });
+}
+function renderZoomUI() {
+  const z = state.zoom[state.zoomSlot];
+  $('#decor-reset').disabled = !z;
+  const hint = $('#decor-hint');
+  hint.classList.remove('warn');
+  hint.textContent = (_zAtMax && state.zoomSlot >= 0) ? 'Đã phóng to tối đa để giữ ảnh nét' : 'Chụm/mở 2 ngón trên ảnh để phóng to · kéo để chọn phần muốn giữ';
+}
+// tried = độ phóng khách đang cố kéo tới (trước khi chặn) → chạm giới hạn thì hiện câu nhắc, kể cả khi ảnh không phóng được (zMax = 1).
+function zSet(fi, z, tried) {
+  const zmax = zMaxFor(fi), want = tried != null ? tried : z.s;
+  _zAtMax = want > 1.001 && want >= zmax - 0.001;
+  z = zClamp(z, zmax);
+  if (z.s === 1 && Math.abs(z.ox) < 1e-4 && Math.abs(z.oy) < 1e-4) delete state.zoom[fi]; else state.zoom[fi] = z;
+  renderZoomUI();
+  schedulePreview();
+}
+function zDone() {   // xong thao tác → ô khung thu nhỏ cập nhật theo độ phóng mới
+  state.framePreviews = {};
+  renderDecorFrames();
+}
+function zBegin() {
+  ZG.z0 = state.zoom[ZG.fi] || { s: 1, ox: 0, oy: 0 };
+  ZG.p0 = [...ZG.pts.values()].map((p) => ({ ...p }));
+}
+$('#decor-layer').addEventListener('pointerdown', (e) => {
+  if (e.target !== e.currentTarget) return;   // chạm sticker → sticker tự xử lý
+  if (state.stickerSel) { state.stickerSel = null; renderStickers(); }
+  const hit = ZG && ZG.pts.size ? null : slotAt(e.clientX, e.clientY);
+  if (!ZG || !ZG.pts.size) {
+    if (!hit) { showRing(null); return; }
+    ZG = { fi: hit.fi, rect: hit.rect, pts: new Map() };
+    state.zoomSlot = hit.fi; _zAtMax = false;
+    showRing(hit);
+    renderZoomUI();
+  }
+  if (ZG.pts.size >= 2) return;
+  try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_e) {}
+  ZG.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ZG.pts.size === 1) {   // chạm đúp → đặt lại ô đó
+    const now = Date.now();
+    if (_lastTap && _lastTap.fi === ZG.fi && now - _lastTap.t < 300) { _lastTap = null; zSet(ZG.fi, { s: 1, ox: 0, oy: 0 }); }
+    else _lastTap = { fi: ZG.fi, t: now };
+  }
+  zBegin();
+});
+$('#decor-layer').addEventListener('pointermove', (e) => {
+  if (!ZG || !ZG.pts.has(e.pointerId)) return;
+  ZG.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const R = ZG.rect, W = R.width, H = R.height, z0 = ZG.z0, pts = [...ZG.pts.values()];
+  if (pts.length >= 2 && ZG.p0.length >= 2) {
+    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) || 1;
+    const m0 = { x: (ZG.p0[0].x + ZG.p0[1].x) / 2, y: (ZG.p0[0].y + ZG.p0[1].y) / 2 };
+    const m1 = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+    const want = z0.s * dist(pts[0], pts[1]) / dist(ZG.p0[0], ZG.p0[1]);
+    const s = Math.max(1, Math.min(zMaxFor(ZG.fi), want));
+    const r = s / z0.s;
+    const fx = (m0.x - R.left - W / 2) / W, fy = (m0.y - R.top - H / 2) / H;   // giữ điểm giữa 2 ngón đứng yên
+    zSet(ZG.fi, { s, ox: fx - (fx - z0.ox) * r + (m1.x - m0.x) / W, oy: fy - (fy - z0.oy) * r + (m1.y - m0.y) / H }, want);
+  } else if (ZG.p0.length === 1) {
+    zSet(ZG.fi, { s: z0.s, ox: z0.ox + (pts[0].x - ZG.p0[0].x) / W, oy: z0.oy + (pts[0].y - ZG.p0[0].y) / H });
+  }
+});
+const zUp = (e) => {
+  if (!ZG || !ZG.pts.has(e.pointerId)) return;
+  ZG.pts.delete(e.pointerId);
+  if (ZG.pts.size) zBegin(); else zDone();
+};
+['pointerup', 'pointercancel'].forEach((t) => $('#decor-layer').addEventListener(t, zUp));
+// Chuột (máy nhân viên / thử nghiệm): cuộn bánh xe trên ảnh để phóng.
+$('#decor-layer').addEventListener('wheel', (e) => {
+  const hit = slotAt(e.clientX, e.clientY);
+  if (!hit) return;
+  e.preventDefault();
+  state.zoomSlot = hit.fi; showRing(hit);
+  const z0 = state.zoom[hit.fi] || { s: 1, ox: 0, oy: 0 };
+  const want = z0.s * Math.exp(-e.deltaY / 500);
+  const s = Math.max(1, Math.min(zMaxFor(hit.fi), want)), r = s / z0.s;
+  const fx = (e.clientX - hit.rect.left - hit.rect.width / 2) / hit.rect.width, fy = (e.clientY - hit.rect.top - hit.rect.height / 2) / hit.rect.height;
+  zSet(hit.fi, { s, ox: fx - (fx - z0.ox) * r, oy: fy - (fy - z0.oy) * r }, want);
+  clearTimeout(ZG && ZG.wt); ZG = ZG || { pts: new Map() }; ZG.wt = setTimeout(zDone, 400);
+}, { passive: false });
+$('#decor-reset').addEventListener('click', () => {
+  if (state.zoomSlot < 0 || !state.zoom[state.zoomSlot]) return;
+  zSet(state.zoomSlot, { s: 1, ox: 0, oy: 0 });
+  zDone();
+});
+$('#decor-undo').addEventListener('click', () => {   // Hoàn tác: gỡ sticker vừa dán
+  const st = state.stickers.pop();
+  if (st && st === state.stickerSel) state.stickerSel = null;
+  renderStickers();
+});
+$('#decor-del').addEventListener('click', () => {   // Xoá sticker đang chọn
+  if (!state.stickerSel) return;
+  state.stickers = state.stickers.filter((s) => s !== state.stickerSel);
+  state.stickerSel = null;
+  renderStickers();
+});
+// Vẽ sticker lên bản in thật theo % toạ độ.
+async function drawStickers(ctx, W, H) {
+  for (const st of state.stickers || []) {
+    try {
+      const im = await loadImage(st.src);
+      const w = st.w * W, h = w * ((im.naturalHeight || im.height) / (im.naturalWidth || im.width) || 1);
+      ctx.save();
+      ctx.translate(st.x * W, st.y * H);
+      if (st.rot) ctx.rotate(st.rot * Math.PI / 180);
+      ctx.drawImage(im, -w / 2, -h / 2, w, h);
+      ctx.restore();
+    } catch (_e) {}
+  }
+}
+// Bản in thật (300 dpi) = khung + ảnh + bộ lọc + sticker.
+async function composeFinal() {
+  if (state.mode.kind !== 'photo') return composeOutput();
+  const canvas = await composePhoto();
+  dropHiResCache();
+  await drawStickers(canvas.getContext('2d'), canvas.width, canvas.height);
+  return { dataUrl: canvas.toDataURL('image/png'), kind: 'photo' };
+}
+$('#btn-print').addEventListener('click', async () => {
+  const lim = printLimit();
+  if (lim && (state.printCount || 0) >= lim) { updatePrintBtn(); alert('Đã in đủ số bản của sự kiện.'); return; }
+  const run = state.runId;
+  show('processing');
+  $('#proc-text').textContent = 'Đang chuẩn bị bản in…';
+  await wait(40);
+  try {
+    const out = await composeFinal();
+    if (run !== state.runId) return;
+    state.lastOutput = out; state._shareRes = null;
+    openPrintScreen();
+  } catch (e) {
+    if (run !== state.runId) return;
+    alert('Lỗi khi ghép ảnh: ' + e.message);
+    show('decor');
+  }
+});
+
 // Hộp xác nhận theo giao diện app (confirm() mặc định của Windows xấu và chặn luồng).
 function askConfirm(msg) {
   return new Promise((resolve) => {
@@ -1560,6 +2064,7 @@ async function composeOutput() {
   const m = state.mode;
   if (m.kind === 'photo') {
     const canvas = await composePhoto();
+    dropHiResCache();
     return { dataUrl: canvas.toDataURL('image/png'), kind: 'photo' };
   }
   // gif / boomerang
@@ -1573,7 +2078,8 @@ async function composePhoto() {
   if (m.slots && m.canvas) return composeTemplate(m);
 
   const O = CFG.output;
-  const f = state.filter;   // { css, tint? }
+  const f = null;   // màu + mịn da đã nằm trong frameFor() (color-engine.js), không còn bộ lọc CSS
+  await ensureFaces(state.rawFrames);
   const rad = CFG.brand.photoRadius || 0;
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
@@ -1632,26 +2138,34 @@ async function composePhoto() {
 }
 
 // Template-driven layout: background, photos into named slots, then a PNG frame.
-async function composeTemplate(m) {
+// opts.scale: vẽ thu nhỏ (bản xem trước / ô khung) — toạ độ vẫn theo px in, chỉ canvas nhỏ đi.
+// opts.frames: ảnh cho từng ô (mặc định state.rawFrames); phần tử null + opts.placeholder → ô trống màu line.
+async function composeTemplate(m, opts = {}) {
   await ensureFrameFonts();   // canvas không tự đợi font → nạp font tiếng Việt trước khi vẽ chữ
-  const f = state.filter;   // { css, tint? }
+  const k = opts.scale || 1, CW = m.canvas.w, CH = m.canvas.h;
+  const frames = opts.frames || state.rawFrames || [];
   const canvas = document.createElement('canvas');
-  canvas.width = m.canvas.w; canvas.height = m.canvas.h;
+  canvas.width = Math.max(1, Math.round(CW * k)); canvas.height = Math.max(1, Math.round(CH * k));
   const ctx = canvas.getContext('2d');
+  if (k !== 1) ctx.scale(canvas.width / CW, canvas.height / CH);
+  const logical = { width: CW, height: CH };
+  await ensureFaces(frames);   // mặt nạ mịn da
 
   // Background: explicit color, gradient, or transparent (let the PNG provide it).
-  if (m.background === 'gradient') ctx.fillStyle = brandBgGradient(ctx, canvas.width, canvas.height);
+  if (m.background === 'gradient') ctx.fillStyle = brandBgGradient(ctx, CW, CH);
   else if (typeof m.background === 'string') ctx.fillStyle = m.background;
   else ctx.fillStyle = null;
-  if (ctx.fillStyle) ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (ctx.fillStyle) ctx.fillRect(0, 0, CW, CH);
 
   m.slots.forEach((s, i) => {
-    const fr = state.rawFrames[i % state.rawFrames.length];
-    if (fr) drawCover(ctx, frameFor(fr), s.x, s.y, s.w, s.h, f, s.radius || 0);
+    const fr = frames.length ? frames[i % frames.length] : null;
+    const zoom = opts.zoom === false ? null : (state.zoom || {})[i % frames.length];
+    if (fr) drawCover(ctx, frameFor(fr, k === 1), s.x, s.y, s.w, s.h, null, s.radius || 0, zoom);   // k = 1: bản in → dựng trên ảnh gốc
+    else if (opts.placeholder) { ctx.save(); ctx.fillStyle = '#E8DDF0'; ctx.fillRect(s.x, s.y, s.w, s.h); ctx.restore(); }
   });
 
   if (m.overlay) {
-    try { const img = await loadImage(m.overlay); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); }
+    try { const img = await loadImage(m.overlay); ctx.drawImage(img, 0, 0, CW, CH); }
     catch (e) { console.warn(e.message); }
   }
   if (m.std) { await drawStdBand(ctx, m); return canvas; }   // bản in chuẩn: logo · chữ · QR ở dải dưới
@@ -1664,14 +2178,14 @@ async function composeTemplate(m) {
       const ly = m.logo.y != null ? m.logo.y : 48;
       if (Array.isArray(m.logo.xs)) m.logo.xs.forEach((cx) => ctx.drawImage(img, cx - w / 2, ly, w, h)); // nhiều cột (tâm)
       else {
-        const lx = m.logo.center ? (canvas.width - w) / 2 : (m.logo.x != null ? m.logo.x : 60);
+        const lx = m.logo.center ? (CW - w) / 2 : (m.logo.x != null ? m.logo.x : 60);
         ctx.drawImage(img, lx, ly, w, h);
       }
     } catch (e) { console.warn('logo:', e.message); }
   }
   drawFrameTexts(ctx, m); // chữ sửa được (tên/ngày/lời mời...) vẽ lên trên khung
-  await drawGalleryQR(ctx, canvas, m); // QR tĩnh góc ảnh → gallery
-  if (m.showBrand) drawBrand(ctx, canvas.width / 2, canvas.height - 120, true);
+  await drawGalleryQR(ctx, logical, m); // QR tĩnh góc ảnh → gallery
+  if (m.showBrand) drawBrand(ctx, CW / 2, CH - 120, true);
   return canvas;
 }
 
@@ -1909,42 +2423,46 @@ function drawFrameTexts(ctx, m) {
   }
 }
 
-// Build an animated GIF from a list of raw frames (square photo + brand bar).
-function framesToGif(rawFrames, boomerang, delay) {
-  return new Promise((resolve, reject) => {
-    const O = CFG.output;
-    const size = O.gifSize, bar = O.gifBrandBar;
-    const f = state.filter;   // { css, tint? }
-    const onGradient = CFG.brand.frameStyle !== 'white';
-
-    let frames = rawFrames.map((fr) => {
-      const c = document.createElement('canvas');
-      c.width = size; c.height = size + bar;
-      const ctx = c.getContext('2d');
-      if (onGradient) { ctx.fillStyle = brandBgGradient(ctx, size, size + bar); }
-      else { ctx.fillStyle = '#fff'; }
-      ctx.fillRect(0, 0, c.width, c.height);
-      drawCover(ctx, frameFor(fr), 0, 0, size, size, f);
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = CFG.brand.brandTextColor || (onGradient ? '#ffffff' : CFG.brand.accent1);
-      ctx.font = '800 34px "Segoe UI", sans-serif';
-      ctx.fillText(CFG.brand.footer, size / 2, size + bar * 0.38);
-      const _tag = brandTagline();
-      if (_tag) {
-        ctx.fillStyle = onGradient ? 'rgba(255,255,255,0.9)' : 'rgba(0,0,0,0.5)';
-        ctx.font = 'italic 500 20px "Segoe UI", sans-serif';
-        ctx.fillText(_tag, size / 2, size + bar * 0.74);
-      }
-      return c;
-    });
-
-    if (boomerang && frames.length > 2) {
-      frames = frames.concat(frames.slice(1, -1).reverse());
+// Khung hình của ảnh động (ảnh vuông + dải thương hiệu), vẽ theo toạ độ gốc 600 px rồi nhân tỉ lệ lên `size`.
+// GIF và MP4 dùng chung hàm này → cùng bố cục, cùng màu (qua frameFor: chỉnh màu + mịn da như ảnh in, spec 15.2).
+function animFrames(rawFrames, boomerang, size) {
+  const O = CFG.output, base = O.gifSize, bar = O.gifBrandBar, k = size / base;
+  const H = Math.round((base + bar) * k / 2) * 2;   // chiều cao chẵn (H.264 cần số chẵn)
+  const onGradient = CFG.brand.frameStyle !== 'white';
+  let frames = rawFrames.map((fr) => {
+    const c = document.createElement('canvas');
+    c.width = size; c.height = H;
+    const ctx = c.getContext('2d');
+    ctx.scale(k, k);
+    if (onGradient) { ctx.fillStyle = brandBgGradient(ctx, base, base + bar); }
+    else { ctx.fillStyle = '#fff'; }
+    ctx.fillRect(0, 0, base, base + bar + 2);
+    drawCover(ctx, frameFor(fr, false), 0, 0, base, base, null);   // bản xem trước (≤1600px) đã dư điểm ảnh cho ô này, không phóng to
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = CFG.brand.brandTextColor || (onGradient ? '#ffffff' : CFG.brand.accent1);
+    ctx.font = '800 34px "Segoe UI", sans-serif';
+    ctx.fillText(CFG.brand.footer, base / 2, base + bar * 0.38);
+    const _tag = brandTagline();
+    if (_tag) {
+      ctx.fillStyle = onGradient ? 'rgba(255,255,255,0.9)' : 'rgba(0,0,0,0.5)';
+      ctx.font = 'italic 500 20px "Segoe UI", sans-serif';
+      ctx.fillText(_tag, base / 2, base + bar * 0.74);
     }
+    return c;
+  });
+  if (boomerang && frames.length > 2) frames = frames.concat(frames.slice(1, -1).reverse());
+  return frames;
+}
 
+// Build an animated GIF from a list of raw frames (square photo + brand bar).
+async function framesToGif(rawFrames, boomerang, delay) {
+  await ensureFaces(rawFrames);
+  const frames = animFrames(rawFrames, boomerang, CFG.output.gifSize);
+  return new Promise((resolve, reject) => {
     const gif = new GIF({
-      workers: 2, quality: 10, width: size, height: size + bar,
+      workers: 2, quality: 10, width: frames[0].width, height: frames[0].height,
       workerScript: 'vendor/gif.worker.js', repeat: 0,
+      dither: 'FloydSteinberg-serpentine',   // R7 (spec 16.2): GIF chỉ có 256 màu → dithering để nền/da không vỡ dải màu
     });
     frames.forEach((c) => gif.addFrame(c, { delay, copy: true }));
     gif.on('finished', (blob) => {
@@ -1958,6 +2476,59 @@ function framesToGif(rawFrames, boomerang, delay) {
   });
 }
 
+// Bản MP4 (H.264) chất lượng cao của cùng ảnh động (spec 16.2): GIF chỉ có 256 màu nên trang tải QR có thêm bản này.
+// Khung hình lấy từ ảnh gốc, KHÔNG phóng to: cạnh = min(CFG.output.mp4Size, cạnh ngắn của ảnh chụp).
+// Mã hoá bằng WebCodecs + mp4-muxer ngay trên máy; 30 khung/giây (mỗi ảnh lặp đủ thời lượng của nó) để máy nào cũng phát được;
+// lặp cả đoạn tới khi dài ≥ mp4MinSeconds. Máy không mã hoá được H.264 → trả null (lượt chụp vẫn có GIF như cũ).
+const MP4_CODECS = ['avc1.640033', 'avc1.4d0033', 'avc1.42e033', 'avc1.640028', 'avc1.42e01f'];
+// Khung hình (chiều xuôi) ở cỡ MP4; null nếu máy không có bộ mã hoá.
+async function mp4Frames(rawFrames) {
+  if (!window.VideoEncoder || !window.Mp4Muxer || !rawFrames || !rawFrames.length) return null;
+  const minSide = Math.min(...rawFrames.map((f) => Math.min(f.width, f.height)));
+  const size = Math.max(2, Math.floor(Math.min(CFG.output.mp4Size || 1080, minSide) / 2) * 2);
+  await ensureFaces(rawFrames);
+  return animFrames(rawFrames, false, size);
+}
+async function encodeMp4(frames, delay) {
+  try {
+    const O = CFG.output, fps = 30;
+    const width = frames[0].width, height = frames[0].height;
+    const bitrate = Math.round((O.mp4Mbps || 8) * 1e6);
+    let cfg = null;
+    for (const codec of MP4_CODECS) {
+      const c = { codec, width, height, bitrate, framerate: fps, latencyMode: 'quality', avc: { format: 'avc' } };
+      try { if ((await VideoEncoder.isConfigSupported(c)).supported) { cfg = c; break; } } catch (_e) {}
+    }
+    if (!cfg) { console.warn('[mp4] máy không mã hoá được H.264', width, height); return null; }
+    const muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: 'avc', width, height }, fastStart: 'in-memory' });
+    let failed = null;
+    const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { failed = e; } });
+    enc.configure(cfg);
+    const hold = Math.max(1, Math.round(delay * fps / 1000));           // số khung 30fps cho mỗi ảnh
+    const loops = Math.max(1, Math.ceil((O.mp4MinSeconds || 4) * fps / (frames.length * hold)));
+    let n = 0;
+    for (let l = 0; l < loops && !failed; l++) {
+      for (const c of frames) {
+        for (let h = 0; h < hold; h++, n++) {
+          const vf = new VideoFrame(c, { timestamp: Math.round(n * 1e6 / fps), duration: Math.round(1e6 / fps) });
+          enc.encode(vf, { keyFrame: n % fps === 0 });
+          vf.close();
+        }
+        // chờ bộ mã hoá tiêu bớt hàng đợi (không dùng setTimeout: cửa sổ bị che thì timer bị hãm còn 1 lần/giây)
+        while (enc.encodeQueueSize > 6 && !failed) await new Promise((r) => enc.addEventListener('dequeue', r, { once: true }));
+      }
+    }
+    await enc.flush();
+    enc.close();
+    if (failed) throw failed;
+    muxer.finalize();
+    const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
+    return await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(blob); });
+  } catch (e) {
+    console.warn('[mp4] không tạo được bản MP4:', e && e.message);
+    return null;
+  }
+}
 function composeGif(boomerang) {
   return framesToGif(state.rawFrames, boomerang, state.mode.frameDelay);
 }
@@ -1974,12 +2545,43 @@ async function ensureSessionAnim() {
   return state.sessionAnim;
 }
 
+// ---- Bản MP4 của GIF / Boomerang: làm NGẦM sau khi mã QR đã sẵn sàng (khách không phải chờ thêm) ----
+// prepMp4Job() dựng sẵn khung hình ngay lúc gọi (đúng bộ lọc / mịn da khách đang chọn); việc mã hoá + gửi đi chạy sau,
+// kể cả khi khách đã bấm Xong và máy về màn chờ. send(files) = hàm gửi file { role, dataUrl } vào đúng lượt chụp.
+const wantMp4 = () => !(CFG.session && CFG.session.includeMp4 === false) && !!window.VideoEncoder && !!window.Mp4Muxer;
+async function prepMp4Job() {
+  const m = state.mode;
+  if (!wantMp4() || !m) return null;
+  let raw, sets;
+  if (m.kind === 'photo') {
+    if (!(CFG.session && CFG.session.includeAnimation) || !state.captured || !state.captured.length) return null;
+    raw = state.captured;
+    const delay = (CFG.session && CFG.session.animationFrameDelay) || 450;
+    sets = [{ role: 'gif', boomerang: false, delay }, { role: 'boomerang', boomerang: true, delay }];
+  } else if (m.kind === 'gif' || m.kind === 'boomerang') {
+    raw = state.rawFrames;
+    sets = [{ role: 'gif', boomerang: m.kind === 'boomerang', delay: m.frameDelay }];
+  } else return null;
+  const fwd = await mp4Frames(raw);
+  if (!fwd) return null;
+  return sets.map((s) => ({ role: s.role, delay: s.delay, frames: s.boomerang && fwd.length > 2 ? fwd.concat(fwd.slice(1, -1).reverse()) : fwd }));
+}
+function runMp4Job(job, send) {
+  if (!job) return;
+  (async () => {
+    for (const s of job) {
+      const dataUrl = await encodeMp4(s.frames, s.delay);
+      if (dataUrl) { try { await send([{ role: s.role, dataUrl }]); } catch (e) { console.warn('[mp4] gửi lỗi:', e && e.message); } }
+    }
+  })();
+}
+
 /* ================= sharing / print / email ================= */
 
-async function doPrint() {
+async function doPrint(copiesWanted) {
   if (!state.lastOutput) return;
   const lim = printLimit();
-  if (lim && (state.printCount || 0) >= lim) { updatePrintBtn(); alert('Đã in đủ số bản của sự kiện.'); return { success: false, reason: 'limit' }; }
+  if (lim && (state.printCount || 0) + (copiesWanted || 1) > lim) { updatePrintBtn(); alert('Đã in đủ số bản của sự kiện.'); return { success: false, reason: 'limit' }; }
   let dataUrl = state.lastOutput.dataUrl;
   const em = effectiveMode() || {};   // kiểu chụp + khung đang chọn (khung có thể ghi đè canvas/noRotate/cut2inch)
   const isStrip = em.layout === 'strip';
@@ -2034,7 +2636,7 @@ async function doPrint() {
 
   const res = await window.booth.print(dataUrl, {
     printerName,
-    copies: (state.flow && state.flow.print && Number(state.flow.print.copies)) || state.printCfg.copies,
+    copies: copiesWanted || defaultCopies(),
     silent: state.printCfg.silent,
     paper,
     pageIn,
@@ -2048,7 +2650,7 @@ async function doPrint() {
     }
     return res;
   }
-  state.printCount = (state.printCount || 0) + 1;
+  state.printCount = (state.printCount || 0) + (copiesWanted || defaultCopies());   // giới hạn sự kiện tính theo số bản
   // Đẩy TRỌN LƯỢT (ảnh + GIF + Boomerang) lên cloud theo mã lượt → QR trên ảnh
   // truy cập được 3 ngày. Chạy ngầm, không chặn in.
   pushSessionOnce();
@@ -2074,19 +2676,17 @@ function pushSessionOnce() {
     } else {
       files.push({ role: out.kind === 'gif' ? 'gif' : 'photo', dataUrl: out.dataUrl });
     }
-    const r = await window.booth.pushSession(state.sessionId, files, !!state.publicShare, state.flow ? state.flow.id : undefined);
+    const sid = state.sessionId, pub = !!state.publicShare, evId = eventIdOf();
+    const mp4Job = await prepMp4Job().catch(() => null);
+    const r = await window.booth.pushSession(sid, files, pub, evId);
     if (!r || !r.ok) state.pushedOutput = null; // lỗi mạng → lần sau thử lại
+    else runMp4Job(mp4Job, (fs2) => window.booth.pushSession(sid, fs2, pub, evId));   // bản MP4 lên sau, cùng tag lượt chụp
     return Object.assign({ files }, r);
   })().catch((e) => { state.pushedOutput = null; return { ok: false, reason: e.message }; });
   return state.pushPromise;
 }
 
-$('#btn-print').addEventListener('click', async () => {
-  const btn = $('#btn-print'); btn.disabled = true; setLbl(btn, 'Đang in…'); setStep(5);
-  try { await doPrint(); }
-  catch (e) { setStep(4); alert('Lỗi khi in: ' + e.message); }
-  finally { updatePrintBtn(); }
-});
+const defaultCopies = () => (state.flow && state.flow.print && Number(state.flow.print.copies)) || state.printCfg.copies || 1;
 
 // Xoay ảnh 90° (dọc → ngang) để in vừa giấy nằm ngang.
 function rotate90(dataUrl) {
@@ -2155,7 +2755,7 @@ async function openSettings() {
   $('#set-subfooter').value = (state.brandOverride && state.brandOverride.subFooter) || '';
   buildFrameTextFields();
   buildFrameGroupFields();
-  await buildEventModeFields();
+  await buildFlowFields();
 
   // Canon control panel: only when the EDSDK module is present.
   const canonAvail = await window.booth.canon.available().catch(() => false);
@@ -2184,43 +2784,96 @@ function saveSettings() {
 
   saveFrameTextFields();
   saveFrameGroupFields();
-  saveEventModeFields();
+  saveFlowFields();
   snapshotLocalSettings();
 
   $('#settings-modal').classList.remove('show');
 
-  // Nếu đang ở màn kết quả, dựng lại ảnh để áp nội dung mới ngay.
-  if (screens.result.classList.contains('active') && state.lastOutput) {
-    state.sessionAnim = null; state._shareRes = null;
-    rerenderResult();
-  }
+  // Đang ở màn Trang trí → dựng lại bản xem trước để áp chữ mới ngay.
+  if (_screen === 'decor') { state.framePreviews = {}; renderDecorPreview(); renderDecorFrames(); }
 }
-// Luồng sự kiện trong Cài đặt: bật/tắt + chọn sự kiện (sửa chi tiết sự kiện ở webadmin).
-async function buildEventModeFields() {
+// ⚙️ Cài đặt → Luồng chụp (spec 11.1): bật/tắt từng luồng, đặt luồng mặc định (luôn bật, khoá công tắc, đứng đầu),
+// chọn hồ sơ sự kiện cho luồng Sự kiện. Luồng đang bật mà chưa có khung → cảnh báo (vẫn cho bật). Lưu → áp từ lượt sau.
+let FS = null;   // bản đang sửa: { def, on, evId }
+const FLOW_TILE = { normal: 'occ-normal', birthday: 'occ-birthday', event: 'occ-event', wedding: 'occ-wedding' };
+// Số khung riêng của luồng (Normal: khung đang hiện cho khách; Sự kiện: khung của hồ sơ đang chọn).
+function flowFrameCount(id) {
+  if (id === 'normal') {
+    return CFG.modes.filter((m) => m.kind === 'photo' && !m.mergeInto)
+      .reduce((n, m) => n + ownAndMergedFrames(m).filter((f, i) => i === 0 || !isFrameHidden(f)).length, 0);
+  }
+  if (id === 'event') {
+    const ev = ((state.settings && state.settings.events) || []).find((e) => e.id === FS.evId);
+    return ev ? Object.values(ev.frames || {}).reduce((n, l) => n + (Array.isArray(l) ? l.length : 0), 0) : 0;
+  }
+  return flowFramesOf(id).length;
+}
+function flowFrameText(id, n) {
+  if (id === 'event' && !FS.evId) return 'Chưa chọn hồ sơ sự kiện (ô bên dưới)';
+  if (n > 0) return n + ' khung riêng';
+  return id === 'event' ? 'Hồ sơ sự kiện chưa có khung' : 'Chưa có khung riêng — thêm vào C:\\YoungBooth-Frames\\flows\\' + id + '\\frames.json';
+}
+async function buildFlowFields() {
   try { state.settings = await window.booth.getSettings(); } catch (_e) {}
-  const s = state.settings || {}, em = s.eventMode || {}, evs = s.events || [];
-  const on = $('#set-ev-on'), sel = $('#set-ev-id');
-  if (!on || !sel) return;
-  on.checked = !!em.enabled;
+  await loadFlowFrames();
+  const c = flowCfg();
+  FS = { def: c.def, on: Object.assign({}, c.on), evId: c.activeEventId };
+  const evs = (state.settings && state.settings.events) || [];
+  const sel = $('#set-ev-id');
   sel.innerHTML = '<option value="">— chọn sự kiện —</option>' +
-    evs.map((e) => `<option value="${esc(e.id)}"${e.id === em.activeEventId ? ' selected' : ''}>${esc(e.name)}</option>`).join('');
-  const st = $('#ev-status'), warn = eventProblem(s), run = activeEvent(s);
-  st.textContent = run ? 'ĐANG BẬT: Sự kiện ' + run.name : 'ĐANG CHẠY: Luồng thường';
-  st.classList.toggle('on', !!run);
-  $('#ev-warn').textContent = warn ? '⚠️ ' + warn : '';
-  $('#ev-warn').style.display = warn ? '' : 'none';
+    evs.map((e) => `<option value="${esc(e.id)}"${e.id === FS.evId ? ' selected' : ''}>${esc(e.name)}</option>`).join('');
+  sel.onchange = () => { FS.evId = sel.value; renderFlowFields(); };
+  renderFlowFields();
   let lan = '';
   try { const i = await window.booth.info(); lan = (i && i.lanUrl) || ''; } catch (_e) {}
-  $('#ev-admin-link').textContent = 'Tạo / sửa sự kiện (giao diện, khung, chữ, thanh toán, giới hạn in): webadmin ' + (lan ? lan + '/admin' : 'http://127.0.0.1:3737/admin');
+  $('#ev-admin-link').textContent = 'Tạo / sửa hồ sơ sự kiện (khung, chữ, thanh toán, giới hạn in): webadmin ' + (lan ? lan + '/admin' : 'http://127.0.0.1:3737/admin');
 }
-function saveEventModeFields() {
-  const on = $('#set-ev-on'), sel = $('#set-ev-id');
-  if (!on || !sel || !window.booth.setEventMode) return;
-  const em = (state.settings && state.settings.eventMode) || {};
-  if (!!em.enabled === on.checked && (em.activeEventId || '') === sel.value) return;   // không đổi
-  window.booth.setEventMode(on.checked, sel.value).then((r) => {
-    if (r && r.settings) { state.settings = r.settings; maybeApplyFlow(); }
-  }).catch((e) => alert('Không lưu được luồng sự kiện: ' + e.message));
+function renderFlowFields() {
+  const box = $('#flow-list');
+  const order = [FS.def].concat(FLOW_DEFS.map((d) => d.id).filter((id) => id !== FS.def));
+  box.innerHTML = '';
+  order.forEach((id) => {
+    const d = FLOW_DEFS.find((x) => x.id === id), on = !!FS.on[id], isDef = id === FS.def;
+    const n = flowFrameCount(id), bad = n === 0;
+    const row = document.createElement('div');
+    row.className = 'flow-row' + (on ? '' : ' off');
+    row.innerHTML = `<span class="ic ${FLOW_TILE[id]}"><svg><use href="#${d.icon}"/></svg></span>` +
+      `<span class="tx"><span class="t1"><b>${esc(d.name)}</b><small>· khách thấy là "${esc(d.label)}"</small>${isDef ? '<span class="def-tag">MẶC ĐỊNH</span>' : ''}</span>` +
+      `<span class="fr${bad ? ' bad' : ''}"><i></i>${esc(flowFrameText(id, n))}</span></span>` +
+      (on && !isDef ? '<button type="button" class="mk">Đặt mặc định</button>' : '') +
+      `<input type="checkbox" aria-label="${on ? 'Tắt' : 'Bật'} luồng ${esc(d.name)}"${on ? ' checked' : ''}${isDef ? ' disabled' : ''} />`;
+    const mk = row.querySelector('.mk');
+    if (mk) mk.addEventListener('click', () => { FS.def = id; renderFlowFields(); });
+    row.querySelector('input').addEventListener('change', (e) => { FS.on[id] = e.target.checked; renderFlowFields(); });
+    box.appendChild(row);
+  });
+  // Khách sẽ thấy
+  const enabled = order.filter((id) => FS.on[id]);
+  const multi = enabled.length > 1;
+  const label = (id) => FLOW_DEFS.find((x) => x.id === id).label;
+  $('#flow-preview').innerHTML = `<b>Khách sẽ thấy: Màn chờ → ${multi ? 'màn "Chọn dịp"' : 'vào thẳng luồng ' + esc(label(enabled[0]))}</b>` +
+    (multi ? `<span class="chips">${enabled.map((id) => `<span class="${id === FS.def ? 'def' : ''}">${esc(label(id))}</span>`).join('')}</span>` : '') +
+    `<small>${multi ? 'Khách chạm "Bắt đầu" rồi chọn 1 trong ' + enabled.length + ' dịp. Dịp mặc định đứng đầu.' : 'Chỉ có 1 luồng đang bật nên khách không phải chọn dịp.'}</small>`;
+  // Cảnh báo: luồng bật mà chưa có khung / hồ sơ sự kiện chưa chạy được
+  const warns = [];
+  const empty = enabled.filter((id) => id !== 'event' && flowFrameCount(id) === 0).map((id) => FLOW_DEFS.find((x) => x.id === id).name);
+  if (empty.length) warns.push('Luồng ' + empty.join(', ') + ' đang bật nhưng chưa có khung riêng — khách chọn dịp này sẽ in bằng khung mặc định của từng kiểu chụp.');
+  if (FS.on.event) {
+    const probe = Object.assign({}, state.settings, { eventMode: { enabled: true, activeEventId: FS.evId } });
+    const p = eventProblem(probe);
+    if (p) warns.push(p.replace(/ → đang chạy luồng thường\.?$/, '') + ' → khách sẽ không thấy luồng Sự kiện.');
+  }
+  $('#ev-warn').textContent = warns.join('\n');
+  $('#ev-warn').style.display = warns.length ? '' : 'none';
+}
+function saveFlowFields() {
+  if (!FS || !window.booth.setFlows) return;
+  const c = flowCfg(), f = (state.settings && state.settings.flows) || null;
+  const same = f && c.def === FS.def && c.activeEventId === FS.evId && ['normal', 'birthday', 'event', 'wedding'].every((id) => !!c.on[id] === !!FS.on[id]);
+  if (same) return;
+  window.booth.setFlows({ def: FS.def, enabled: FS.on, activeEventId: FS.evId }).then((r) => {
+    if (r && r.settings) { state.settings = r.settings; _flowKey = null; maybeApplyFlow(); }
+  }).catch((e) => alert('Không lưu được luồng chụp: ' + e.message));
 }
 // Dựng ô nhập chữ cho mọi khung có `texts` (sửa tên/ngày/lời mời... ngay trong app).
 // Ô nhập chữ trên khung, gom theo NHÓM: mode.texts (nhóm = id kiểu chụp) + frames[].texts (nhóm = textGroup).
@@ -2414,208 +3067,109 @@ async function loadCanonPanel() {
 }
 $('#cam-refresh').addEventListener('click', loadCanonPanel);
 
-/* ================= sticker editor ================= */
-const SE = { stickers: [], selected: null, stageW: 0, stageH: 0, natW: 0, natH: 0, active: null };
-const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
-
-function openStickerEditor() {
-  if (!state.lastOutput) return;
-  if (state.lastOutput.kind === 'gif') {
-    alert('Sticker hiện chỉ áp cho ảnh (Ảnh đơn / Dải / Lưới), chưa hỗ trợ GIF/Boomerang.');
+/* ================= 4.6 IN VÀ LẤY ẢNH =================
+   Vào màn là in ngay đúng số bản khách đã chọn ở màn Trang trí (state.copies, mặc định 1) — 1 lần gửi.
+   QR lấy ảnh hiện ngay trên màn. In xong → "Tự quay về màn chờ sau N giây". Xong → về Màn chờ, xoá lượt. */
+const PJ = { out: null, n: 0, busy: false, done: false, err: '', t0: 0, est: 0, timer: null };
+function openPrintScreen() {
+  const out = state.lastOutput;
+  if (!out) return;
+  const motion = out.kind !== 'photo';
+  const img = $('#print-img'), vid = $('#print-video');
+  $('.prt').classList.toggle('motion', out.kind === 'video');
+  $('.prt').classList.toggle('square', out.kind === 'gif');
+  vid.classList.toggle('on', out.kind === 'video');
+  if (out.kind === 'video') { vid.src = out.dataUrl; vid.play().catch(() => {}); }
+  else { vid.pause(); vid.removeAttribute('src'); img.src = out.dataUrl; }
+  img.classList.toggle('portrait', !motion && isPortrait(effectiveMode()));
+  // QR: cùng link với QR in trên ảnh (cloud) — mạng lỗi thì link LAN.
+  const qr = $('#print-qr');
+  qr.removeAttribute('src');
+  $('#print-qr-wait').textContent = 'Đang tạo mã…';
+  $('#print-qr-note').textContent = motion ? 'Quét bằng camera điện thoại để tải ảnh động' : 'Quét bằng camera điện thoại để tải ảnh gốc và GIF';
+  ensureShare().then((res) => {
+    if (state.lastOutput !== out || !res) return;
+    if (res.qrDataUrl) qr.src = res.qrDataUrl;
+    if (!res.cloud) $('#print-qr-note').textContent = 'Điện thoại cần dùng chung Wi‑Fi với máy này';
+  }).catch(() => { if (state.lastOutput === out) $('#print-qr-wait').textContent = 'Chưa tạo được mã QR'; });
+  Object.assign(PJ, { out, n: motion ? 0 : Math.min(state.copies || 1, printsLeft()), busy: false, done: false, err: '' });
+  $('#print-status').hidden = motion;
+  stopAutoBack();
+  show('print');
+  if (motion) {
+    $('#print-title').textContent = 'Ảnh động của bạn đây!';
+    $('#print-sub').textContent = 'Quét QR để lấy ảnh về điện thoại';
+    startAutoBack();
     return;
   }
-  const stage = $('#se-stage');
-  SE.stickers.forEach((s) => s.el.remove());
-  SE.stickers = []; SE.selected = null;
-
-  const img = new Image();
-  img.onload = () => {
-    SE.natW = img.naturalWidth; SE.natH = img.naturalHeight;
-    $('#sticker-editor').classList.add('show');          // hiện trước để đo vùng đặt ảnh
-    const box = document.querySelector('.se-stage-wrap').getBoundingClientRect();
-    const maxW = box.width * 0.96;
-    const maxH = box.height * 0.96;
-    let w = maxW, h = w * SE.natH / SE.natW;
-    if (h > maxH) { h = maxH; w = h * SE.natW / SE.natH; }
-    SE.stageW = Math.round(w); SE.stageH = Math.round(h);
-    stage.style.width = SE.stageW + 'px';
-    stage.style.height = SE.stageH + 'px';
-    $('#se-base').src = state.lastOutput.dataUrl;
-    buildStickerItems();
-    renderStickerGrid();
-    $('#sticker-editor').classList.add('show');
-  };
-  img.src = state.lastOutput.dataUrl;
+  runPrint();
 }
-
-const SE_PAGE_SIZE = 9; // 3×3 mỗi trang
-function buildStickerItems() {
-  const S = CFG.stickers || {};
-  SE.items = [
-    ...(S.images || []).map((src) => ({ type: 'img', src })),
-    ...(S.emojis || []).map((ch) => ({ type: 'emoji', char: ch })),
-  ];
-  SE.page = 0;
-}
-function renderStickerGrid() {
-  const grid = $('#se-grid');
-  grid.innerHTML = '';
-  const start = SE.page * SE_PAGE_SIZE;
-  SE.items.slice(start, start + SE_PAGE_SIZE).forEach((it) => {
-    const b = document.createElement('button');
-    b.className = 'se-chip';
-    if (it.type === 'emoji') b.textContent = it.char;
-    else { const im = document.createElement('img'); im.src = it.src; b.appendChild(im); }
-    b.onclick = () => addSticker(it.type === 'emoji' ? { type: 'emoji', char: it.char } : { type: 'img', src: it.src });
-    grid.appendChild(b);
-  });
-  const pages = Math.max(1, Math.ceil(SE.items.length / SE_PAGE_SIZE));
-  $('#se-prev').disabled = SE.page <= 0;
-  $('#se-next').disabled = SE.page >= pages - 1;
-}
-
-function layoutSticker(m) {
-  m.el.style.left = (m.cx - m.size / 2) + 'px';
-  m.el.style.top = (m.cy - m.size / 2) + 'px';
-  m.el.style.width = m.size + 'px';
-  m.el.style.height = m.size + 'px';
-  if (m.type === 'emoji') m.el.style.fontSize = Math.round(m.size * 0.82) + 'px';
-}
-
-function selectSticker(m) {
-  SE.selected = m;
-  SE.stickers.forEach((s) => s.el.classList.toggle('selected', s === m));
-  if (m) { $('#se-stage').appendChild(m.el); } // bring to front
-}
-
-function removeSticker(m) {
-  m.el.remove();
-  SE.stickers = SE.stickers.filter((s) => s !== m);
-  if (SE.selected === m) SE.selected = null;
-}
-
-function addSticker(opts) {
-  const size = Math.round(SE.stageW * (opts.type === 'img' ? 0.4 : 0.22));
-  const m = Object.assign({ cx: SE.stageW / 2, cy: SE.stageH / 2, size }, opts);
-  const el = document.createElement('div');
-  el.className = 'se-sticker';
-  if (opts.type === 'emoji') el.textContent = opts.char;
-  else { const im = document.createElement('img'); im.src = opts.src; el.appendChild(im); }
-  const del = document.createElement('div'); del.className = 'se-badge se-del'; del.textContent = '✕';
-  const rez = document.createElement('div'); rez.className = 'se-badge se-resize'; rez.textContent = '⤡';
-  el.appendChild(del); el.appendChild(rez);
-  $('#se-stage').appendChild(el);
-  m.el = el;
-  SE.stickers.push(m);
-  layoutSticker(m);
-  selectSticker(m);
-
-  el.addEventListener('pointerdown', (e) => startSE(e, m, 'move'));
-  del.addEventListener('pointerdown', (e) => { e.stopPropagation(); removeSticker(m); });
-  rez.addEventListener('pointerdown', (e) => { e.stopPropagation(); startSE(e, m, 'resize'); });
-}
-
-function startSE(e, m, type) {
-  e.preventDefault();
-  selectSticker(m);
-  const rect = $('#se-stage').getBoundingClientRect();
-  SE.active = { m, type, dx: (e.clientX - rect.left) - m.cx, dy: (e.clientY - rect.top) - m.cy };
-  window.addEventListener('pointermove', onSEMove);
-  window.addEventListener('pointerup', onSEUp);
-}
-function onSEMove(e) {
-  if (!SE.active) return;
-  const rect = $('#se-stage').getBoundingClientRect();
-  const px = e.clientX - rect.left, py = e.clientY - rect.top;
-  const m = SE.active.m;
-  if (SE.active.type === 'move') {
-    m.cx = clampN(px - SE.active.dx, 0, SE.stageW);
-    m.cy = clampN(py - SE.active.dy, 0, SE.stageH);
+function renderPrintUI() {
+  const st = $('#print-status');
+  st.classList.toggle('done', PJ.done || PJ.n === 0);
+  st.classList.toggle('err', !!PJ.err);
+  let pct = PJ.done ? 100 : PJ.busy ? 100 * Math.min(0.92, (Date.now() - PJ.t0) / PJ.est) : 0;
+  pct = Math.round(pct);
+  $('#print-pct').textContent = PJ.err || PJ.n === 0 ? '' : pct + '%';
+  $('#print-bar').style.width = (PJ.err ? 0 : PJ.n === 0 ? 100 : pct) + '%';
+  if (PJ.err) {
+    $('#print-label').textContent = 'Chưa in được · nhờ nhân viên kiểm tra máy in';
+    $('#print-title').textContent = 'Chưa in được ảnh';
+    $('#print-sub').textContent = 'Bạn vẫn quét QR để lấy ảnh gốc';
+  } else if (PJ.n === 0) {
+    $('#print-label').textContent = 'Đã in đủ số bản của sự kiện';
+    $('#print-title').textContent = 'Ảnh của bạn đây!';
+    $('#print-sub').textContent = 'Quét QR để lấy ảnh gốc';
+  } else if (PJ.done) {
+    $('#print-label').textContent = `Đã in xong · ${PJ.n} bản`;
+    $('#print-title').textContent = 'Ảnh của bạn đây!';
+    $('#print-sub').textContent = 'Lấy bản in ở khay bên dưới máy';
   } else {
-    const d = Math.max(Math.abs(px - m.cx), Math.abs(py - m.cy));
-    m.size = clampN(d * 2, 28, SE.stageW * 1.3);
-  }
-  layoutSticker(m);
-}
-function onSEUp() {
-  SE.active = null;
-  window.removeEventListener('pointermove', onSEMove);
-  window.removeEventListener('pointerup', onSEUp);
-}
-
-// tap empty area to deselect
-$('#se-base').addEventListener('pointerdown', () => selectSticker(null));
-
-async function bakeStickers() {
-  const canvas = document.createElement('canvas');
-  canvas.width = SE.natW; canvas.height = SE.natH;
-  const ctx = canvas.getContext('2d');
-  const base = await loadImage(state.lastOutput.dataUrl);
-  ctx.drawImage(base, 0, 0, SE.natW, SE.natH);
-  const scale = SE.natW / SE.stageW;
-  for (const m of SE.stickers) {
-    const cx = m.cx * scale, cy = m.cy * scale, size = m.size * scale;
-    if (m.type === 'emoji') {
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.font = Math.round(size * 0.82) + 'px "Segoe UI Emoji", "Segoe UI", sans-serif';
-      ctx.fillText(m.char, cx, cy);
-    } else {
-      try {
-        const im = await loadImage(m.src);
-        const ar = (im.width && im.height) ? im.width / im.height : 1;
-        let dw = size, dh = size;
-        if (ar >= 1) dh = size / ar; else dw = size * ar; // giữ tỉ lệ (contain trong ô)
-        ctx.drawImage(im, cx - dw / 2, cy - dh / 2, dw, dh);
-      } catch (_e) {}
-    }
-  }
-  return canvas.toDataURL('image/png');
-}
-
-$('#btn-sticker').addEventListener('click', openStickerEditor);
-$('#se-prev').addEventListener('click', () => { if (SE.page > 0) { SE.page--; renderStickerGrid(); } });
-$('#se-next').addEventListener('click', () => {
-  const pages = Math.max(1, Math.ceil(SE.items.length / SE_PAGE_SIZE));
-  if (SE.page < pages - 1) { SE.page++; renderStickerGrid(); }
-});
-$('#se-undo').addEventListener('click', () => { const m = SE.stickers[SE.stickers.length - 1]; if (m) removeSticker(m); });
-$('#se-clear').addEventListener('click', () => { SE.stickers.forEach((s) => s.el.remove()); SE.stickers = []; SE.selected = null; });
-$('#se-cancel').addEventListener('click', () => $('#sticker-editor').classList.remove('show'));
-
-async function applyStickers() {
-  if (SE.stickers.length) {
-    const dataUrl = await bakeStickers();
-    state.lastOutput = { dataUrl, kind: 'photo' };
-    $('#result-img').src = dataUrl;
-    state._shareRes = null; // buộc tạo QR/upload mới cho ảnh có sticker
-    state.stickered = true;
+    $('#print-label').textContent = `Đang in… ${PJ.n} bản`;
+    $('#print-title').textContent = 'Đang in ảnh của bạn…';
+    $('#print-sub').textContent = 'Trong lúc chờ, bạn quét QR để lấy ảnh gốc';
   }
 }
-
-$('#se-print').addEventListener('click', async () => {
-  const btn = $('#se-print'); btn.disabled = true; setLbl(btn, 'Đang in…'); setStep(5);
+async function runPrint() {
+  const out = PJ.out;
+  if (!PJ.n) { renderPrintUI(); startAutoBack(); return; }
+  PJ.busy = true; PJ.t0 = Date.now(); PJ.est = 9000 + 7000 * PJ.n;
+  clearInterval(PJ.timer);
+  PJ.timer = setInterval(() => { if (PJ.out === state.lastOutput) renderPrintUI(); }, 400);
+  renderPrintUI();
   try {
-    await applyStickers();
-    await doPrint();
-    $('#sticker-editor').classList.remove('show');
+    const r = await doPrint(PJ.n);
+    if (r && r.success === false) PJ.n = 0;   // hết lượt in của sự kiện / khách huỷ hộp thoại in
+    else PJ.done = true;
   } catch (e) {
-    setStep(4); alert('Lỗi khi in: ' + e.message);
+    PJ.err = e.message || 'lỗi máy in';
+    if (PJ.out === out) alert('Lỗi khi in: ' + PJ.err);
   } finally {
-    updatePrintBtn();
+    PJ.busy = false;
+    clearInterval(PJ.timer); PJ.timer = null;
   }
-});
-
-$('#se-done').addEventListener('click', async () => {
-  const btn = $('#se-done'); btn.disabled = true; setLbl(btn, 'Đang lưu…');
-  try {
-    await applyStickers();
-    $('#sticker-editor').classList.remove('show');
-  } catch (e) {
-    alert('Lỗi khi gắn sticker: ' + e.message);
-  } finally {
-    btn.disabled = false; setLbl(btn, 'Xong');
-  }
-});
+  if (PJ.out !== out) return;   // khách đã bấm Xong / về màn chờ
+  renderPrintUI();
+  updatePrintBtn();
+  startAutoBack();
+}
+$('#btn-done').addEventListener('click', () => goHome());
+// Tự về màn chờ sau N giây (mặc định 60) khi đã in xong; chạm vào màn In thì đếm lại.
+let _autoBack = null;
+function stopAutoBack() { if (_autoBack) { clearInterval(_autoBack.t); _autoBack = null; } $('#print-auto').textContent = ''; }
+function startAutoBack() {
+  stopAutoBack();
+  const secs = CFG.printReturnSeconds || 60;
+  _autoBack = { left: secs, secs, t: null };
+  const paint = () => { $('#print-auto').textContent = `Tự quay về màn chờ sau ${_autoBack.left} giây`; };
+  paint();
+  _autoBack.t = setInterval(() => {
+    if (!_autoBack) return;
+    if (--_autoBack.left <= 0) { stopAutoBack(); goHome(); return; }
+    paint();
+  }, 1000);
+}
+screens.print.addEventListener('pointerdown', () => { if (_autoBack) { _autoBack.left = _autoBack.secs; $('#print-auto').textContent = `Tự quay về màn chờ sau ${_autoBack.left} giây`; } });
 
 // Build the shareable session (photo + GIF + Boomerang for photo modes) once.
 async function ensureShare() {
@@ -2644,74 +3198,47 @@ async function ensureShare() {
       files.push({ role: 'boomerang', dataUrl: anim.boomerang });
     }
   }
-  state._shareRes = await window.booth.saveSession(files, state.flow ? state.flow.id : undefined);
+  const evId = eventIdOf();
+  const mp4Job = k === 'video' ? null : await prepMp4Job().catch(() => null);
+  const res = await window.booth.saveSession(files, evId);
+  state._shareRes = res;
+  if (res && res.sid) runMp4Job(mp4Job, (fs2) => window.booth.saveSession(fs2, evId, res.sid));   // bản MP4 thêm vào cùng trang LAN
   return state._shareRes;
 }
 
-$('#btn-share').addEventListener('click', async () => {
-  if (!state.lastOutput) return;
-  const btn = $('#btn-share'); btn.disabled = true; setLbl(btn, 'Đang tạo QR…');
-  try {
-    const res = await ensureShare();
-    $('#qr-img').src = res.qrDataUrl;
-    $('#qr-url').textContent = res.pageUrl;
-    const note = document.querySelector('#share-modal .qr-note');
-    const many = res.files && res.files.length > 1;
-    if (note) note.textContent =
-      (many ? 'Quét QR để tải ảnh + GIF + Boomerang. ' : '') +
-      (res.cloud ? 'Tải được ở bất cứ đâu.' : 'Điện thoại cần chung Wi‑Fi với máy này.');
-    $('#share-modal').classList.add('show');
-  } catch (e) {
-    alert('Lỗi tạo link chia sẻ: ' + e.message);
-  } finally {
-    btn.disabled = false; setLbl(btn, 'Lấy ảnh qua QR');
-  }
-});
-$('#btn-close-share').addEventListener('click', () => $('#share-modal').classList.remove('show'));
-$('#btn-frame').addEventListener('click', openFramePicker);
-$('#btn-frame-close').addEventListener('click', closeFramePicker);
-$('#frame-picker').addEventListener('click', (e) => { if (e.target.id === 'frame-picker') closeFramePicker(); });
-
-// retake / home / start
-$('#btn-retake').addEventListener('click', () => { state._shareRes = null; state.sessionAnim = null; show('capture'); startCamera(); });
+// Huỷ ở bất kỳ bước nào / Xong / hết giờ chờ → về Màn chờ, xoá toàn bộ lượt.
 function goHome() {
-  state._shareRes = null; state.sessionAnim = null; state.pushedOutput = null;
-  state.frameId = null; state.framePreviews = {}; state.stickered = false;
-  // Đóng mọi lớp phủ (sticker / QR / cài đặt) — nếu không, khách sau sẽ thấy ảnh khách trước.
-  ['#sticker-editor', '#share-modal', '#settings-modal', '#pin-modal', '#notice-modal', '#frame-picker', '#confirm-modal'].forEach((sel) => { const el = $(sel); if (el) el.classList.remove('show'); });
-  SE.stickers.forEach((s) => s.el.remove()); SE.stickers = []; SE.selected = null;
-  state.lastOutput = null;
-  $('#result-img').removeAttribute('src');
+  abortRun();
+  stopAutoBack();
+  PJ.out = null; clearInterval(PJ.timer); PJ.timer = null;
+  state.retaking = false;
+  $('#retake-modal').classList.remove('show');
+  $('#cam-hint-top').textContent = 'Đứng trong khung sáng để vào ảnh in';
+  if (videoWrap.parentNode !== $('#cam-host')) $('#cam-host').appendChild(videoWrap);
+  // Đóng mọi lớp phủ — nếu không, khách sau sẽ thấy ảnh khách trước.
+  ['#settings-modal', '#pin-modal', '#notice-modal', '#confirm-modal'].forEach((sel) => { const el = $(sel); if (el) el.classList.remove('show'); });
+  resetSession();
+  state.mode = null;
+  ['#print-img', '#decor-img', '#sel-preview', '#print-qr'].forEach((sel) => $(sel).removeAttribute('src'));
+  { const v = $('#print-video'); v.pause(); v.removeAttribute('src'); }
+  ['#decor-layer', '#decor-frames', '#select-grid', '#shot-progress'].forEach((sel) => { $(sel).innerHTML = ''; });
   try { stopPayPoll && stopPayPoll(); } catch (_e) {}
   stopCamera();
-  state.printCount = 0;
   show('home');
   applyFlow();      // admin đổi luồng / sự kiện trong lúc khách chụp → áp dụng bây giờ
   resetConsent();
   updatePrintBtn();
 }
-$('#btn-home').addEventListener('click', goHome);
 
-// ---- Quyền công khai / riêng tư (consent) ----
+// ---- Đăng gallery công khai ----
+// Luồng thường: bấm In là LUÔN đăng gallery chung (không hỏi khách). Luồng sự kiện: theo cài đặt của sự kiện
+// (event.gallery.public — ban tổ chức chọn trong webadmin, mặc định riêng tư).
 function resetConsent() {
-  const gal = CFG.gallery || {};
-  const def = gal.publicDefault !== false && !(state.flow && !(state.flow.gallery && state.flow.gallery.public));
-  state.publicShare = def;
-  const cb = $('#consent-public'); if (cb) cb.checked = def;
-  try { window.booth.setPublic(def); } catch (_e) {}
+  const pub = state.flow ? !!(state.flow.gallery && state.flow.gallery.public) : true;
+  state.publicShare = pub;
+  try { window.booth.setPublic(pub); } catch (_e) {}
 }
-(function setupConsent() {
-  const row = $('#consent-row'), cb = $('#consent-public'), txt = $('#consent-text');
-  const gal = CFG.gallery || {};
-  if (!row || !cb) return;
-  if (gal.enabled === false) { row.style.display = 'none'; return; }
-  if (txt && gal.consentNote) txt.textContent = gal.consentNote;
-  resetConsent();
-  cb.addEventListener('change', () => {
-    state.publicShare = cb.checked;
-    try { window.booth.setPublic(cb.checked); } catch (_e) {}
-  });
-})();
+resetConsent();
 
 // ---- Tự về màn chờ khi để trống quá lâu (booth tự phục vụ) ----
 (function setupIdleReset() {
@@ -2721,25 +3248,30 @@ function resetConsent() {
   const bump = () => { last = Date.now(); };
   ['pointerdown', 'keydown', 'touchstart', 'click'].forEach((ev) => document.addEventListener(ev, bump, { passive: true }));
   setInterval(() => {
-    if (state.busy) { last = Date.now(); return; }                 // đang chụp/xử lý → không reset
+    if (state.busy || PJ.busy) { last = Date.now(); return; }      // đang chụp / xử lý / in → không reset
+    if (_screen === 'print') { last = Date.now(); return; }       // màn In có bộ đếm "tự quay về" riêng
     if (screens.home && screens.home.classList.contains('active')) { last = Date.now(); return; }
     if (Date.now() - last > secs * 1000) { last = Date.now(); goHome(); }
   }, 3000);
 })();
 $('#btn-start').addEventListener('click', startFlow);
 // Webadmin / Cài đặt lưu → áp luồng mới ngay nếu đang ở màn chờ, không thì sau lượt hiện tại.
-if (window.booth.onSettingsChanged) window.booth.onSettingsChanged(async (s) => { state.settings = s; await loadExternalEventFrames(); _flowKey = null; maybeApplyFlow(); });
+if (window.booth.onSettingsChanged) window.booth.onSettingsChanged(async (s) => { state.settings = s; await loadExternalEventFrames(); await loadFlowFrames(); _flowKey = null; maybeApplyFlow(); });
 setInterval(() => { if (state.settings && state.settings.eventMode && state.settings.eventMode.enabled) maybeApplyFlow(); }, 30000);   // lịch chạy sự kiện
 
 // ---- init ----
 window.addEventListener('DOMContentLoaded', async () => {
+  resetSession();
   buildModeGrid();
   buildSourceBar(false); // don't power on the webcam just to read labels at startup
+  renderHomeFan();
+  renderHomeChips();
   buildHomeShowcase();
-  setStep(0);
+  show('home');
   ensureFrameFonts();
   try { state.settings = await window.booth.getSettings(); } catch (_e) {}
   await loadExternalEventFrames();
+  await loadFlowFrames();
   applyFlow(true);
   snapshotLocalSettings();   // luồng thường hoặc sự kiện đang bật (dựng luôn ảnh mẫu khung)
 });
@@ -2748,41 +3280,57 @@ window.addEventListener('DOMContentLoaded', async () => {
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
-// Màn chờ: 3 ảnh mẫu khung xếp hình quạt + 1 dòng ưu đãi tự chuyển (chấm chỉ trang).
+// Màn chờ (spec 4.1): 4 bản in mẫu ĐỨNG THẲNG, xếp chồng trong vùng 580×640 (left, top, rộng — từ sau ra trước).
+// Luồng sự kiện: tối đa 3 bản in mẫu dùng chính khung của sự kiện.
+const HOME_PRINTS = [['C', 0, 70, 260], ['B', 320, 0, 230], ['F', 210, 170, 350], ['A', 60, 320, 450]];
 function renderHomeFan() {
-  const fan = $('#home-fan');
-  if (!fan) return;
-  if (state.flow) {   // luồng sự kiện: chỉ khung của sự kiện
-    const list = state.flowFan || [];
-    fan.classList.toggle('n1', list.length === 1);
-    fan.innerHTML = list.map((u) => `<img src="${u}" alt="">`).join('');
+  const box = $('#home-fan');
+  if (!box) return;
+  const place = (src, x, y, w) => `<img src="${src}" alt="" style="left:${(x / 580 * 100).toFixed(2)}%;top:${(y / 640 * 100).toFixed(2)}%;width:${(w / 580 * 100).toFixed(2)}%">`;
+  if (state.flow) {
+    // tờ dọc rộng 230 · tờ ngang rộng 400; giữ cả tấm trong vùng 580×640
+    const list = (state.flowFan || []).slice(0, 3), spots = [[0, 40], [300, 0], [90, 280]];
+    box.innerHTML = list.map((f, i) => {
+      const [x, y] = spots[i + 3 - list.length], w = f.ar > 1 ? 230 : 400, h = w * f.ar;
+      return place(f.u, Math.min(x, 580 - w), Math.max(0, Math.min(y, 640 - h)), w);
+    }).join('');
     return;
   }
-  fan.classList.remove('n1');
   const t = state.modeThumbs || {};
-  const pick = ['A', 'C', 'F'].filter((id) => t[id]);
-  Object.keys(t).forEach((id) => { if (pick.length < 3 && !pick.includes(id)) pick.push(id); });
-  fan.innerHTML = pick.slice(0, 3).map((id) => `<img src="${t[id]}" alt="">`).join('');
+  box.innerHTML = HOME_PRINTS.filter(([id]) => t[id]).map(([id, x, y, w]) => place(t[id], x, y, w)).join('');
 }
-let _tickerTimer = null;
+// 3 chip dưới nút bắt đầu; sự kiện miễn phí → 1 chip "Miễn phí · nhận ảnh qua QR".
+function renderHomeChips() {
+  const box = $('#home-chips');
+  if (!box) return;
+  const chip = (icon, text) => `<span><svg><use href="#${icon}"/></svg>${esc(text)}</span>`;
+  const free = !!eventIdOf() && !(state.flow.payment && state.flow.payment.enabled);   // chỉ hồ sơ sự kiện (ban tổ chức trả)
+  if (free) { box.innerHTML = chip('i-qr', 'Miễn phí · nhận ảnh qua QR'); return; }
+  const n = flowModes().filter((m) => m.kind === 'photo').length;
+  box.innerHTML = chip('i-frame', `${n} kiểu chụp`) + chip('i-print', 'In 6×4" tại chỗ') + chip('i-qr', 'Lấy ảnh qua QR');
+}
+// Dải ưu đãi chạy chữ (góc dưới trái màn chờ, chỉ luồng thường): "Ưu đãi tháng N" + nội dung theo tháng hiện tại
+// (CFG.home.promo.byMonth[N]; tháng chưa khai báo → promo.offers). Tự đổi tháng khi qua tháng mới.
+let _tickerTimer = null, _tickerMonth = 0;
 function buildHomeShowcase() {
   const wrap = $('#home-showcase');
-  renderHomeFan();
   if (!wrap) return;
   const promo = (CFG.home && CFG.home.promo) || {};
-  const event = (CFG.home && CFG.home.event) || {};
-  const items = promo.enabled === false ? [] : (promo.offers || []).filter(Boolean);
+  const month = new Date().getMonth() + 1;
+  _tickerMonth = month;
+  const items = (promo.enabled === false ? [] : ((promo.byMonth && promo.byMonth[month]) || promo.offers || [])).filter(Boolean);
   if (_tickerTimer) { clearInterval(_tickerTimer); _tickerTimer = null; }
   if (!items.length) { wrap.innerHTML = ''; return; }
-  const title = (promo.offersTitle || 'Ưu đãi') + (event.enabled !== false && event.month ? ' ' + String(event.month).toLowerCase() : '');
+  const title = (promo.offersTitle || 'Ưu đãi') + ' tháng ' + month;
   wrap.innerHTML = `<div class="ticker"><strong>${esc(title)}</strong><span class="tk-text"></span>` +
     `<span class="dots">${items.map(() => '<i></i>').join('')}</span></div>`;
   const text = wrap.querySelector('.tk-text'), dots = [...wrap.querySelectorAll('.dots i')];
   let n = 0;
-  const paint = () => { text.textContent = items[n]; dots.forEach((d, idx) => d.classList.toggle('on', idx === n)); };
+  const paint = () => { text.textContent = items[n]; dots.forEach((d, i) => d.classList.toggle('on', i === n)); };
   paint();
   if (items.length > 1) {
     _tickerTimer = setInterval(() => {
+      if (new Date().getMonth() + 1 !== _tickerMonth) { buildHomeShowcase(); return; }   // sang tháng mới
       text.classList.add('fade');
       setTimeout(() => { n = (n + 1) % items.length; paint(); text.classList.remove('fade'); }, 350);
     }, 5000);

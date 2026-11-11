@@ -167,16 +167,22 @@ function startServer(lanIp, capturesDir, preferredPort = 3737, settingsApi = nul
     if (!files.length) return res.status(404).send('Not found');
     const labels = { photo: 'Ảnh', gif: 'GIF động', boomerang: 'Boomerang', animation: 'Ảnh động' };
     const order = { photo: 0, gif: 1, boomerang: 2, animation: 1 };
-    files.sort((a, b) => (order[roleOf(a)] ?? 9) - (order[roleOf(b)] ?? 9));
-    function roleOf(fn) { const m = fn.match(/-([a-z]+)\.[a-z]+$/i); return m ? m[1] : ''; }
+    const isMp4 = (fn) => /\.mp4$/i.test(fn);
+    // Bản MP4 (chất lượng cao) đứng ngay sau bản GIF cùng loại.
+    files.sort((a, b) => ((order[roleOf(a)] ?? 9) * 2 + (isMp4(a) ? 1 : 0)) - ((order[roleOf(b)] ?? 9) * 2 + (isMp4(b) ? 1 : 0)));
+    function roleOf(fn) { const m = fn.match(/-([a-z]+)\.[a-z0-9]+$/i); return m ? m[1] : ''; }
     const dl = (f) => path.basename(f);
     const cards = files.map((f) => {
       const role = roleOf(f);
-      const label = labels[role] || 'Ảnh';
+      const mp4 = isMp4(f) || /\.webm$/i.test(f);
+      const label = (labels[role] || 'Ảnh') + (isMp4(f) ? ' · video MP4 nét hơn' : '');
+      const media = mp4
+        ? `<video src="/captures/${f}" autoplay loop muted playsinline controls></video>`
+        : `<img src="/captures/${f}" alt="${label}">`;
       return `<div class="card">
         <div class="lbl">${label}</div>
-        <img src="/captures/${f}" alt="${label}">
-        <a class="btn" href="/captures/${f}" download="youngbooth-${dl(f)}">⬇️ Tải ${label}</a>
+        ${media}
+        <a class="btn" href="/captures/${f}" download="youngbooth-${dl(f)}">⬇️ Tải ${isMp4(f) ? 'video MP4' : (labels[role] || 'ảnh')}</a>
       </div>`;
     }).join('');
     res.send(`<!doctype html><html lang="vi"><head>
@@ -191,7 +197,7 @@ function startServer(lanIp, capturesDir, preferredPort = 3737, settingsApi = nul
   .grid{display:flex;flex-direction:column;gap:24px;max-width:460px;margin:0 auto}
   .card{background:#16161f;border-radius:16px;padding:14px}
   .lbl{font-weight:700;margin-bottom:10px;font-size:16px}
-  .card img{max-width:100%;max-height:52vh;border-radius:10px}
+  .card img,.card video{max-width:100%;max-height:52vh;border-radius:10px}
   a.btn{margin-top:14px;display:inline-block;background:linear-gradient(135deg,#8B5CF6,#EC4899);
         color:#fff;text-decoration:none;font-weight:700;padding:12px 26px;border-radius:999px;font-size:15px}
 </style></head><body>

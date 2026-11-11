@@ -22,7 +22,12 @@
     <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 10.5l5-3v9l-5-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
     <symbol id="i-frame" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="7" y="7" width="10" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 14.5l3-3 2.4 2.4L14 12l3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
-    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4 12l5 5M4 12h10a6 6 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-cake" viewBox="0 0 24 24"><path d="M4 20h16M5 20v-7h14v7M5 15.5c2.3 1.4 4.7 1.4 7 0s4.7-1.4 7 0M12 13V9M12 6.5c.9-.9.9-1.9 0-3-.9 1.1-.9 2.1 0 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-rings" viewBox="0 0 24 24"><circle cx="9" cy="14.5" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="15" cy="14.5" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 6l2-2.5L14 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-zoomout" viewBox="0 0 24 24"><path d="M20 20l-4.5-4.5M8.5 11h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="i-resize" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-left" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-right" viewBox="0 0 24 24"><path d="M10 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -31,48 +36,61 @@
   <div id="app">
     <div class="bg-grain" aria-hidden="true"></div>
 
-    <!-- Thanh 5 bước (ẩn ở màn chờ) -->
-    <nav class="stepbar" id="stepbar" aria-label="Các bước">
-      <span class="step" data-step="1"><b>1</b>Chọn kiểu</span><i></i>
-      <span class="step" data-step="2"><b>2</b>Chụp</span><i></i>
-      <span class="step" data-step="3"><b>3</b>Chọn ảnh</span><i></i>
-      <span class="step" data-step="4"><b>4</b>Trang trí</span><i></i>
-      <span class="step" data-step="5"><b>5</b>In</span>
-    </nav>
+    <!-- Thanh trên cùng (mọi màn trừ Màn chờ): Quay lại · StepBar 5 bước · Huỷ — spec mục 3 -->
+    <header class="topbar" id="topbar">
+      <button class="tb-back" id="tb-back" type="button"><svg><use href="#i-back"/></svg><span>Quay lại</span></button>
+      <ol class="stepbar" id="stepbar" aria-label="Các bước">
+        <li class="step" data-step="1"><span class="dot">1</span><span class="lb">Chọn kiểu</span></li>
+        <li class="step" data-step="2"><i></i><span class="dot">2</span><span class="lb">Chụp</span></li>
+        <li class="step" data-step="3"><i></i><span class="dot">3</span><span class="lb">Chọn ảnh</span></li>
+        <li class="step" data-step="4"><i></i><span class="dot">4</span><span class="lb">Trang trí</span></li>
+        <li class="step" data-step="5"><i></i><span class="dot">5</span><span class="lb">In</span></li>
+      </ol>
+      <img class="tb-logo" id="tb-logo" src="file:///C:/YoungBooth-Frames/logo.png" alt="YOUNG BOOTH" hidden />
+      <button class="tb-cancel" id="tb-cancel" type="button">Huỷ</button>
+    </header>
 
     <!-- Góc bí mật cho nhân viên: giữ 3 giây → nhập PIN → Cài đặt -->
     <div class="staff-corner" id="staff-corner" aria-hidden="true"></div>
 
-    <!-- ============ HOME / ATTRACT ============ -->
+    <!-- ============ 4.1 MÀN CHỜ ============ -->
     <section class="screen active" id="screen-home">
       <div class="home">
         <div class="home-copy">
           <img class="home-logo" id="home-logo" src="file:///C:/YoungBooth-Frames/logo.png" alt="YoungBooth" />
           <div class="home-ev-badge" id="home-ev-badge"></div>
-          <h1 class="home-title" id="home-title">Bắt trọn<br><em>khoảnh khắc</em> của bạn</h1>
-          <p class="home-sub" id="home-sub">Chụp, chọn khung, in ngay tại chỗ và quét QR để lấy ảnh, GIF về điện thoại.</p>
+          <h1 class="home-title" id="home-title">Bắt trọn <em>khoảnh khắc</em> của bạn</h1>
+          <p class="home-sub" id="home-sub">Chụp, chọn khung, in ngay tại chỗ và quét QR để lấy ảnh về điện thoại.</p>
           <button class="btn btn-primary btn-cta" id="btn-start" type="button"><span class="lbl">Chạm để bắt đầu</span></button>
+          <div class="home-chips" id="home-chips"></div>
         </div>
-        <div class="home-fan" id="home-fan" aria-hidden="true"></div>
+        <div class="home-prints" id="home-fan" aria-hidden="true"></div>
       </div>
+      <!-- Dải ưu đãi chạy chữ theo tháng (config home.promo.byMonth) -->
       <div class="home-showcase" id="home-showcase"></div>
-      <!-- Màn chờ LUỒNG SỰ KIỆN (chỉ hiện khi body.event-mode) — app.js renderEventHome() -->
+      <!-- Màn chờ LUỒNG SỰ KIỆN giao diện riêng (chỉ hiện khi body.event-mode) — app.js renderEventHome() -->
       <div class="home-event" id="home-event"></div>
     </section>
 
-    <!-- ============ MODE SELECT ============ -->
-    <section class="screen" id="screen-mode">
-      <button class="btn btn-soft btn-back" data-goto="home" type="button"><svg><use href="#i-back"/></svg><span class="lbl">Quay lại</span></button>
-      <div class="pick">
-        <h2 class="screen-title">Bạn muốn chụp kiểu nào?<span>Chạm vào một khung</span></h2>
-        <div class="mode-grid" id="mode-grid"><!-- filled by JS --></div>
-        <div class="mode-motion" id="mode-motion"><!-- GIF / Boomerang / Video --></div>
+    <!-- ============ 11.2 CHỌN DỊP (chỉ khi bật từ 2 luồng trở lên) ============ -->
+    <section class="screen" id="screen-occasion">
+      <div class="pick occasion">
+        <h2 class="screen-title">Hôm nay bạn chụp cho dịp gì?<span>Chạm vào một dịp</span></h2>
+        <div class="occ-grid" id="occ-grid"></div>
       </div>
     </section>
 
-    <!-- ============ PAYMENT ============ -->
+    <!-- ============ 4.2 CHỌN KIỂU ============ -->
+    <section class="screen" id="screen-mode">
+      <div class="pick">
+        <h2 class="screen-title">Bạn muốn chụp kiểu nào?<span>Chạm vào một khung</span></h2>
+        <div class="mode-grid" id="mode-grid"></div>
+        <div class="mode-motion" id="mode-motion"></div>
+      </div>
+    </section>
+
+    <!-- ============ THANH TOÁN ============ -->
     <section class="screen" id="screen-pay">
-      <button class="btn btn-soft btn-back" data-goto="mode" type="button"><svg><use href="#i-back"/></svg><span class="lbl">Đổi kiểu</span></button>
       <div class="pay-box glass">
         <h2 class="screen-title small">Thanh toán</h2>
         <div class="pay-amount" id="pay-amount"></div>
@@ -86,130 +104,149 @@
       </div>
     </section>
 
-    <!-- ============ CAPTURE ============ -->
+    <!-- ============ 4.3 CHỤP ============ -->
     <section class="screen" id="screen-capture">
-      <button class="btn btn-soft btn-back" data-goto="mode" type="button"><svg><use href="#i-back"/></svg><span class="lbl">Đổi kiểu</span></button>
       <div class="cap">
-        <div class="capture-stage">
-          <div class="video-wrap">
+        <div class="cam-host" id="cam-host">
+          <!-- Khung camera (spec mục 5): dời sang hộp thoại Chụp lại khi chụp lại 1 tấm -->
+          <div class="camera-frame" id="cam-frame">
             <video id="video" autoplay playsinline muted></video>
-            <img id="live-img" alt="live view" />
+            <img id="live-img" alt="" />
             <div class="live-tint" id="live-tint" aria-hidden="true"></div>
             <div class="canon-guide" id="canon-guide">
               <svg class="cg-icon"><use href="#i-cam"/></svg>
               <div class="cg-title">Nhìn vào máy ảnh</div>
               <div class="cg-sub">Chuẩn bị tạo dáng, ảnh sẽ tự chụp sau khi đếm ngược</div>
             </div>
-            <div class="safe-frame" id="safe-frame"><span class="safe-label">Đứng trong khung sáng để vào ảnh in</span></div>
+            <div class="print-guide" id="print-guide" aria-hidden="true"></div>
+            <div class="camera-hint top" id="cam-hint-top">Đứng trong khung sáng để vào ảnh in</div>
+            <div class="camera-hint bottom" id="cam-hint-bottom">Phần trong khung sẽ được in</div>
             <div class="countdown" id="countdown"></div>
             <div class="flash" id="flash"></div>
           </div>
         </div>
-        <aside class="cap-side">
-          <div class="panel glass">
-            <h4 id="shot-count">Tấm 1</h4>
-            <div class="shot-progress" id="shot-progress"></div>
+        <aside class="side-panel cap-side">
+          <div>
+            <div class="overline" id="cap-kind"></div>
+            <div class="shot-count" id="shot-count">Tấm 1/1</div>
           </div>
-          <div class="panel glass">
-            <h4>Bộ lọc</h4>
-            <div class="filter-bar" id="filter-bar-capture"></div>
-          </div>
-          <div class="capture-actions">
-            <button class="shutter" id="btn-capture" type="button" aria-label="Chụp"><svg><use href="#i-cam"/></svg></button>
-            <div class="shut-cap">Chạm để chụp</div>
-          </div>
+          <div class="shot-progress" id="shot-progress"></div>
+          <div class="grow"></div>
+          <button class="shutter" id="btn-capture" type="button" aria-label="Chụp"><svg><use href="#i-cam"/></svg></button>
+          <button class="btn btn-ink" id="btn-cap-next" type="button" disabled><span class="lbl">Tiếp tục chọn ảnh</span></button>
         </aside>
       </div>
     </section>
 
-    <!-- ============ SELECT PHOTOS ============ -->
+    <!-- ============ 4.4 CHỌN ẢNH ============ -->
     <section class="screen" id="screen-select">
-      <div class="sel-wrap">
-        <h2 class="screen-title" id="select-title">Chọn ảnh</h2>
-        <div class="select-grid" id="select-grid"></div>
-        <div class="select-bar">
-          <span class="select-count" id="select-count">Đã chọn 0/0</span>
-          <button class="btn btn-soft" id="btn-select-retake" type="button"><svg><use href="#i-redo"/></svg><span class="lbl">Chụp lại</span></button>
-          <button class="btn btn-primary" id="btn-select-continue" type="button" disabled><span class="lbl">Tiếp tục</span><svg><use href="#i-right"/></svg></button>
+      <div class="sel">
+        <div class="sel-main">
+          <div class="screen-head">
+            <h2 class="screen-title">Chọn ảnh bạn thích nhất</h2>
+            <p class="screen-sub" id="select-sub"></p>
+          </div>
+          <div class="select-grid" id="select-grid"></div>
+        </div>
+        <aside class="side-panel sel-side">
+          <div class="overline" id="sel-prev-title">Xem trước bản in</div>
+          <div class="mini-print"><img id="sel-preview" alt="" /></div>
+          <div class="sel-count">Đã chọn <strong id="select-count">0/0</strong></div>
+          <div class="grow"></div>
+          <button class="btn btn-primary btn-big" id="btn-select-continue" type="button" disabled><span class="lbl">Tiếp tục</span><svg><use href="#i-right"/></svg></button>
+        </aside>
+      </div>
+      <!-- Chụp lại 1 tấm: hộp thoại camera ngay trên màn này -->
+      <div class="retake-overlay" id="retake-modal" role="dialog" aria-modal="true" aria-label="Chụp lại ảnh">
+        <div class="retake-box">
+          <div class="cam-host retake-host" id="retake-host"></div>
+          <button class="retake-cancel" id="retake-cancel" type="button">Huỷ</button>
         </div>
       </div>
     </section>
 
-    <!-- ============ REVIEW SHOTS ============ -->
-    <section class="screen" id="screen-review">
-      <div class="sel-wrap">
-        <h2 class="screen-title">Xem lại ảnh<span>Chạm "Chụp lại" ở tấm chưa ưng</span></h2>
-        <div class="review-grid" id="review-grid"></div>
-        <div class="select-bar">
-          <button class="btn btn-soft" id="btn-review-retakeall" type="button"><svg><use href="#i-redo"/></svg><span class="lbl">Chụp lại tất cả</span></button>
-          <button class="btn btn-primary" id="btn-review-continue" type="button"><span class="lbl">Tiếp tục</span><svg><use href="#i-right"/></svg></button>
+    <!-- ============ 4.5 TRANG TRÍ / CHỌN KHUNG ============ -->
+    <section class="screen" id="screen-decor">
+      <div class="decor">
+        <div class="decor-main">
+          <div class="decor-head">
+            <div class="screen-head">
+              <h2 class="screen-title">Làm đẹp bản in của bạn</h2>
+              <p class="screen-sub" id="decor-hint">Chụm/mở 2 ngón trên ảnh để phóng to · kéo để chọn phần muốn giữ</p>
+            </div>
+            <div class="decor-tools">
+              <button class="pill-tool" id="decor-reset" type="button" disabled><svg><use href="#i-zoomout"/></svg>Đặt lại</button>
+              <button class="round-btn" id="decor-undo" type="button" aria-label="Hoàn tác"><svg><use href="#i-undo"/></svg></button>
+              <button class="round-btn danger" id="decor-del" type="button" aria-label="Xoá sticker đang chọn"><svg><use href="#i-trash"/></svg></button>
+            </div>
+          </div>
+          <div class="decor-stage-wrap">
+            <div class="decor-stage" id="decor-stage">
+              <img id="decor-img" alt="" />
+              <div class="decor-layer" id="decor-layer"><div class="slot-ring" id="slot-ring" hidden></div></div>
+            </div>
+          </div>
         </div>
+        <aside class="side-panel decor-side">
+          <div class="seg" role="tablist" aria-label="Công cụ trang trí" id="decor-tabs">
+            <button type="button" role="tab" data-tab="frame">Khung</button>
+            <button type="button" role="tab" data-tab="filter">Bộ lọc</button>
+            <button type="button" role="tab" data-tab="sticker">Sticker</button>
+          </div>
+          <div class="decor-pane frame-grid" id="decor-frames" data-pane="frame"></div>
+          <div class="decor-pane filter-bar" id="decor-filters" data-pane="filter"></div>
+          <div class="decor-pane sticker-grid" id="decor-stickers" data-pane="sticker"></div>
+          <div class="grow"></div>
+          <div class="copies-row" id="copies-row">
+            <span>Số bản in</span>
+            <div class="stepper">
+              <button type="button" id="copies-dec" aria-label="Bớt một bản">−</button>
+              <b id="copies-val">1</b>
+              <button type="button" id="copies-inc" aria-label="Thêm một bản">+</button>
+            </div>
+          </div>
+          <div class="copies-note" id="copies-note"></div>
+          <button class="btn btn-primary btn-big" id="btn-print" type="button"><svg><use href="#i-print"/></svg><span class="lbl">In ảnh</span></button>
+        </aside>
       </div>
     </section>
 
-    <!-- ============ PROCESSING ============ -->
+    <!-- ============ ĐANG XỬ LÝ ============ -->
     <section class="screen" id="screen-processing">
       <div class="spinner"></div>
       <p class="proc-text" id="proc-text">Đang xử lý…</p>
     </section>
 
-    <!-- ============ RESULT ============ -->
-    <section class="screen" id="screen-result">
-      <div class="result-layout">
-        <div class="result-preview">
-          <img id="result-img" alt="Kết quả" />
-          <video id="result-video" style="display:none" autoplay loop muted playsinline></video>
-        </div>
-        <div class="result-side">
-          <h2 class="screen-title small">Ảnh của bạn đây!</h2>
-          <p class="result-sub">Chọn bộ lọc, thêm sticker rồi in nhé.</p>
-
-          <div class="filter-bar" id="filter-bar-result"></div>
-
-          <label class="consent-row" id="consent-row">
-            <input type="checkbox" id="consent-public" />
-            <span class="switch" aria-hidden="true"></span>
-            <span id="consent-text">Cho phép đăng lên gallery chung (tự xoá sau 3 ngày).</span>
-          </label>
-
-          <div class="result-buttons">
-            <button class="btn btn-soft btn-frame" id="btn-frame" type="button" style="display:none"><svg><use href="#i-frame"/></svg><span class="lbl">Chọn khung</span></button>
-            <button class="btn btn-primary btn-big" id="btn-print" type="button"><svg><use href="#i-print"/></svg><span class="lbl">In ảnh</span></button>
-            <div class="row2">
-              <button class="btn btn-soft" id="btn-sticker" type="button"><svg><use href="#i-spark"/></svg><span class="lbl">Thêm sticker</span></button>
-              <button class="btn btn-soft" id="btn-share" type="button"><svg><use href="#i-qr"/></svg><span class="lbl">Lấy ảnh qua QR</span></button>
+    <!-- ============ 4.6 IN VÀ LẤY ẢNH ============ -->
+    <section class="screen" id="screen-print">
+      <div class="prt">
+        <div class="prt-main">
+          <div class="screen-head">
+            <h2 class="screen-title" id="print-title">Đang in ảnh của bạn…</h2>
+            <p class="screen-sub" id="print-sub">Trong lúc chờ, bạn quét QR để lấy ảnh gốc</p>
+          </div>
+          <div class="prt-preview">
+            <img id="print-img" alt="Bản in" />
+            <video id="print-video" autoplay loop muted playsinline></video>
+          </div>
+          <div class="prt-status" id="print-status" role="status">
+            <div class="ps-row">
+              <span class="ps-label"><span class="ps-spin" aria-hidden="true"></span><span class="ps-dot" aria-hidden="true"></span><span id="print-label">Đang in…</span></span>
+              <span class="ps-pct" id="print-pct">0%</span>
             </div>
-            <div class="row3">
-              <button class="btn btn-ghost" id="btn-retake" type="button"><svg><use href="#i-redo"/></svg><span class="lbl">Chụp lại</span></button>
-              <button class="btn btn-ghost" id="btn-home" type="button"><svg><use href="#i-check"/></svg><span class="lbl">Xong</span></button>
-            </div>
+            <div class="ps-bar"><i id="print-bar"></i></div>
           </div>
         </div>
+        <aside class="side-panel prt-side">
+          <div class="qr-head"><svg><use href="#i-qr"/></svg>Lấy ảnh qua QR</div>
+          <div class="qr-box"><img id="print-qr" alt="Mã QR lấy ảnh" /><span class="qr-wait" id="print-qr-wait">Đang tạo mã…</span></div>
+          <p class="qr-guide" id="print-qr-note">Quét bằng camera điện thoại để tải ảnh gốc và GIF</p>
+          <div class="grow"></div>
+          <button class="btn btn-primary btn-big" id="btn-done" type="button"><svg><use href="#i-check"/></svg><span class="lbl">Xong</span></button>
+          <p class="auto-back" id="print-auto"></p>
+        </aside>
       </div>
     </section>
-
-    <!-- ============ SHARE MODAL ============ -->
-    <div class="modal-overlay" id="share-modal">
-      <div class="modal">
-        <h3>Quét QR để lấy ảnh về điện thoại</h3>
-        <img id="qr-img" class="qr-img" alt="QR" />
-        <p class="qr-url" id="qr-url"></p>
-        <p class="qr-note">Điện thoại phải dùng chung Wi‑Fi với máy này.</p>
-        <button class="btn btn-soft" id="btn-close-share" type="button"><span class="lbl">Đóng</span></button>
-      </div>
-    </div>
-
-    <!-- ============ CHỌN KHUNG (cùng kiểu chụp) ============ -->
-    <div class="modal-overlay" id="frame-picker">
-      <div class="modal frames" role="dialog" aria-modal="true" aria-labelledby="frame-picker-title">
-        <div class="frames-head">
-          <h3 id="frame-picker-title">Chọn khung</h3>
-          <button class="btn btn-soft" id="btn-frame-close" type="button"><svg><use href="#i-close"/></svg><span class="lbl">Đóng</span></button>
-        </div>
-        <div class="frame-grid" id="frame-grid"></div>
-        <p class="qr-note" id="frame-pick-note"></p>
-      </div>
-    </div>
 
     <!-- ============ XÁC NHẬN ============ -->
     <div class="modal-overlay" id="confirm-modal">
@@ -302,20 +339,25 @@
           <input type="text" id="set-subfooter" class="set-text" placeholder="vd: Sinh nhật Minh Anh · 28/09/2026" />
         </div>
 
-        <div id="event-mode-wrap">
+        <div id="flow-wrap">
           <hr class="set-sep" />
-          <div class="set-cam-head"><span>Luồng sự kiện</span></div>
-          <p class="ev-status" id="ev-status"></p>
-          <p class="ev-warn" id="ev-warn" style="display:none"></p>
-          <div class="set-row">
-            <label for="set-ev-on">Bật luồng sự kiện</label>
-            <input type="checkbox" id="set-ev-on" />
-          </div>
-          <div class="set-row">
-            <label for="set-ev-id">Sự kiện chạy</label>
+          <div class="set-cam-head"><span>Luồng chụp</span></div>
+          <p class="cam-note">Bật luồng nào thì khách được chọn luồng đó. Luồng mặc định luôn bật và đứng đầu. Áp dụng từ lượt chụp tiếp theo.</p>
+          <div class="flow-list" id="flow-list"></div>
+          <div class="set-row" id="flow-ev-row">
+            <label for="set-ev-id">Hồ sơ sự kiện cho luồng Sự kiện</label>
             <select id="set-ev-id" class="webcam-select"></select>
           </div>
+          <div class="flow-preview" id="flow-preview"></div>
+          <p class="ev-warn" id="ev-warn" style="display:none"></p>
           <p class="cam-note" id="ev-admin-link"></p>
+        </div>
+
+        <hr class="set-sep" />
+        <div class="set-cam-head"><span>Màu ảnh</span></div>
+        <div class="set-row">
+          <label>Màu chuẩn, bộ lọc và mịn da của từng luồng</label>
+          <button class="btn btn-secondary btn-cam-refresh" id="btn-color-admin" type="button"><span class="lbl">Chỉnh màu ảnh</span></button>
         </div>
 
         <div id="frame-group-wrap" style="display:none;">
@@ -353,35 +395,44 @@
       </div>
     </div>
 
-    <!-- ============ STICKER EDITOR ============ -->
-    <div class="sticker-editor" id="sticker-editor">
-      <div class="se-head">
-        <span class="se-title">Chọn sticker rồi kéo tới vị trí bạn thích</span>
+    <!-- ============ MÀU ẢNH (nhân viên, spec 15.4) ============ -->
+    <div class="color-admin" id="color-admin" role="dialog" aria-modal="true" aria-label="Màu ảnh">
+      <div class="ca-head">
+        <div class="ca-title"><span class="ca-tag">Cài đặt · Nhân viên</span><h2>Màu ảnh</h2></div>
+        <div class="ca-seg" id="ca-flows" role="tablist" aria-label="Luồng"></div>
+        <button class="btn btn-ghost" id="ca-close" type="button"><span class="lbl">Đóng</span></button>
       </div>
-      <div class="se-body">
-        <div class="se-stage-wrap">
-          <div class="se-stage" id="se-stage">
-            <img id="se-base" alt="ảnh" />
+      <div class="ca-body">
+        <div class="ca-left">
+          <div class="ca-row">
+            <div class="ca-editing" id="ca-editing"></div>
+            <div class="ca-seg small" id="ca-src"></div>
+          </div>
+          <div class="ca-preview">
+            <canvas id="ca-canvas"></canvas>
+            <p class="ca-empty" id="ca-empty"></p>
+            <span class="ca-ptag" id="ca-ptag"></span>
+            <button type="button" class="ca-pbtn left" id="ca-snap">Chụp ảnh mẫu</button>
+            <button type="button" class="ca-pbtn right" id="ca-hold">Giữ để xem ảnh gốc</button>
+          </div>
+          <div class="ca-block">
+            <div class="overline">Chọn mục để chỉnh</div>
+            <div class="ca-targets" id="ca-targets"></div>
+            <p class="ca-hint" id="ca-hint"></p>
+          </div>
+          <div class="ca-smooth">
+            <span>Mịn da mặc định cho khách</span>
+            <div class="ca-targets" id="ca-smooth"></div>
           </div>
         </div>
-        <div class="se-side glass">
-          <div class="se-picker">
-            <button class="se-arrow" id="se-prev" type="button" aria-label="Trang trước"><svg><use href="#i-left"/></svg></button>
-            <div class="se-grid" id="se-grid"></div>
-            <button class="se-arrow" id="se-next" type="button" aria-label="Trang sau"><svg><use href="#i-right"/></svg></button>
+        <aside class="ca-side">
+          <div class="ca-sliders" id="ca-sliders"></div>
+          <p class="ca-note">Bấm đúp vào thanh để về 0. Mọi chỉnh sửa giữ nguyên độ phân giải và độ nét gốc.</p>
+          <div class="ca-actions">
+            <button class="btn btn-secondary" id="ca-reset" type="button"><span class="lbl">Về gốc</span></button>
+            <button class="btn btn-primary" id="ca-save" type="button"><span class="lbl">Lưu</span></button>
           </div>
-          <div class="se-links">
-            <button class="btn btn-ghost se-link" id="se-undo" type="button"><svg><use href="#i-undo"/></svg><span class="lbl">Bỏ sticker vừa thêm</span></button>
-            <button class="btn btn-ghost se-link" id="se-clear" type="button"><svg><use href="#i-trash"/></svg><span class="lbl">Xoá tất cả</span></button>
-          </div>
-          <div class="se-actions">
-            <button class="btn btn-primary btn-big" id="se-print" type="button"><svg><use href="#i-print"/></svg><span class="lbl">In ảnh</span></button>
-            <div class="row2">
-              <button class="btn btn-soft" id="se-done" type="button"><svg><use href="#i-check"/></svg><span class="lbl">Xong</span></button>
-              <button class="btn btn-ghost" id="se-cancel" type="button"><svg><use href="#i-close"/></svg><span class="lbl">Huỷ</span></button>
-            </div>
-          </div>
-        </div>
+        </aside>
       </div>
     </div>
 
@@ -391,7 +442,10 @@
   <canvas id="work-canvas" style="display:none"></canvas>
 
   <script src="vendor/gif.js"></script>
+  <script src="vendor/mp4-muxer.js"></script>
   <script src="config.js"></script>
+  <script src="color-engine.js"></script>
   <script src="app.js"></script>
+  <script src="color-ui.js"></script>
 </body>
 </html>
