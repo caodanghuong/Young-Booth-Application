@@ -247,6 +247,11 @@ input[type="text"], input[type="password"], input[type="number"], input[type="em
 .dst .rz { position: absolute; right: calc(var(--u) * -1.2); bottom: calc(var(--u) * -1.2); width: calc(var(--u) * 2.4); height: calc(var(--u) * 2.4); border-radius: 50%;
   background: var(--lav); color: #fff; display: none; place-items: center; font-size: calc(var(--u) * 1.2); box-shadow: var(--shadow); }
 .dst.on .rz { display: grid; }
+.dst .xd { position: absolute; right: calc(var(--u) * -1.3); top: calc(var(--u) * -1.3); width: calc(var(--u) * 2.6); height: calc(var(--u) * 2.6); border-radius: 50%;
+  background: #fff; color: var(--danger); border: 2px solid var(--danger); display: none; place-items: center; font-size: calc(var(--u) * 1.3);
+  box-shadow: var(--shadow); cursor: pointer; }
+.dst .xd svg, .dst .rz svg { pointer-events: none; }
+.dst.on .xd { display: grid; }
 .decor-side { gap: calc(var(--u) * 1.25); }
 .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 999px; background: #F4EEFB; }
 .seg button { border: 0; border-radius: 999px; padding: calc(var(--u) * .78) calc(var(--u) * .62); font-size: calc(var(--u) * 1.09); font-weight: 700; cursor: pointer;

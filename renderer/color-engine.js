@@ -196,7 +196,9 @@ void main() {
     for (let s = 0; s < 3; s++) TONE.forEach((k, i) => { const v = clampN(num(st[s], k), -100, 100) / 100; P[s * 11 + i] = v; if (v) tone = true; });
     const sum = (k, lo) => clampN(st.reduce((a, o) => a + num(o, k), 0), lo, 100) / 100;
     const sharp = sum('sharpness', 0), def = sum('definition', 0), noise = sum('noise', 0), vig = sum('vignette', -100);
-    const smooth = SMOOTH_AMT[clampN(Math.round((look && look.smooth) || 0), 0, 2)];
+    // mức mịn da 0…2 (số lẻ được: thanh của khách kéo liên tục) → nội suy giữa Tắt · Nhẹ · Vừa
+    const sl = clampN(+((look && look.smooth) || 0) || 0, 0, 2), si = Math.min(1, Math.floor(sl));
+    const smooth = SMOOTH_AMT[si] + (SMOOTH_AMT[si + 1] - SMOOTH_AMT[si]) * (sl - si);
     const brill = P[1] || P[12] || P[23];
     if (!tone && !sharp && !def && !noise && !vig && !smooth) return null;
     return { P, sharp, def, noise, vig, smooth, needLow: !!(def || brill) };

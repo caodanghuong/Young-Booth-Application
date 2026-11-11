@@ -1727,10 +1727,12 @@ function pickFrame(f) {
 // Dưới chip: "Chỉnh nhanh" của khách — Sáng (−50…50) · Ấm (−50…50) · Mịn da (Tắt / Nhẹ / Vừa) + "Về mặc định" (spec 15.1).
 // Khách KHÔNG có lối vào 15 thanh của nhân viên.
 const SMOOTH_NAMES = ['Tắt', 'Nhẹ', 'Vừa'];
+// Mịn da kéo liên tục 0…2 (0 = Tắt · 1 = Nhẹ · 2 = Vừa, ở giữa là mức trung gian); hiện tên mức gần nhất + %.
+const smoothLabel = (v) => (v <= 0 ? SMOOTH_NAMES[0] : (v < 1.5 ? SMOOTH_NAMES[1] : SMOOTH_NAMES[2]) + ' · ' + Math.round(v * 50) + '%');
 const ADJ_DEFS = [
-  ['b', 'Sáng', -50, 50, (v) => (v > 0 ? '+' : '') + v],
-  ['w', 'Ấm', -50, 50, (v) => (v > 0 ? '+' : '') + v],
-  ['m', 'Mịn da', 0, 2, (v) => SMOOTH_NAMES[v] || SMOOTH_NAMES[0]],
+  ['b', 'Sáng', -50, 50, (v) => (v > 0 ? '+' : '') + v, 1],
+  ['w', 'Ấm', -50, 50, (v) => (v > 0 ? '+' : '') + v, 1],
+  ['m', 'Mịn da', 0, 2, smoothLabel, 0.02],
 ];
 function lookChanged(final) {   // đang kéo: chỉ vẽ lại bản lớn · thả tay / đổi chip: dựng lại cả ô khung thu nhỏ
   state.sessionAnim = null;     // màu áp cho cả GIF / Boomerang
@@ -1770,11 +1772,11 @@ function renderDecorFilters() {
       adj.querySelector(`[data-adj-val="${k}"]`).textContent = fmt(a[k]);
     });
   };
-  ADJ_DEFS.forEach(([k, label, min, max]) => {
+  ADJ_DEFS.forEach(([k, label, min, max, , step]) => {
     const row = document.createElement('label');
     row.className = 'adj-row';
     row.innerHTML = `<span class="adj-top"><span>${label}</span><span class="adj-val" data-adj-val="${k}"></span></span>` +
-      `<input type="range" min="${min}" max="${max}" step="1" data-adj="${k}" aria-label="${label}">`;
+      `<input type="range" min="${min}" max="${max}" step="${step}" data-adj="${k}" aria-label="${label}">`;
     const inp = row.querySelector('input');
     inp.addEventListener('input', () => { state.adj[k] = +inp.value; sync(); lookChanged(false); });
     inp.addEventListener('change', () => lookChanged(true));
@@ -1816,9 +1818,19 @@ function renderStickers() {
   (state.stickers || []).forEach((st) => {
     const el = document.createElement('div');
     el.className = 'dst' + (st === state.stickerSel ? ' on' : '');
-    el.innerHTML = `<img alt="" src="${esc(st.src)}"><span class="rz" aria-hidden="true"><svg><use href="#i-resize"/></svg></span>`;
+    el.innerHTML = `<img alt="" src="${esc(st.src)}"><span class="xd" role="button" aria-label="Xoá sticker"><svg><use href="#i-close"/></svg></span>` +
+      `<span class="rz" aria-hidden="true"><svg><use href="#i-resize"/></svg></span>`;
     placeSticker(el, st);
-    el.addEventListener('pointerdown', (e) => dragSticker(e, st, el, e.target.closest('.rz') ? 'resize' : 'move'));
+    el.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.xd')) {   // nút ✕ góc trên phải: xoá sticker này
+        e.preventDefault(); e.stopPropagation();
+        state.stickers = state.stickers.filter((s) => s !== st);
+        if (state.stickerSel === st) state.stickerSel = null;
+        renderStickers();
+        return;
+      }
+      dragSticker(e, st, el, e.target.closest('.rz') ? 'resize' : 'move');
+    });
     layer.appendChild(el);
   });
   $('#decor-undo').disabled = !state.stickers.length;
@@ -3082,16 +3094,26 @@ function openPrintScreen() {
   if (out.kind === 'video') { vid.src = out.dataUrl; vid.play().catch(() => {}); }
   else { vid.pause(); vid.removeAttribute('src'); img.src = out.dataUrl; }
   img.classList.toggle('portrait', !motion && isPortrait(effectiveMode()));
-  // QR: cùng link với QR in trên ảnh (cloud) — mạng lỗi thì link LAN.
-  const qr = $('#print-qr');
+  // QR: cùng link với QR in trên ảnh (cloud) — hiện NGAY khi vào màn, khách quét được luôn; ảnh tải lên chạy ngầm
+  // (trang gallery tự chờ ảnh lên). Tải lên cloud lỗi → đổi sang QR link LAN (điện thoại cần chung Wi-Fi).
+  const qr = $('#print-qr'), note = $('#print-qr-note');
   qr.removeAttribute('src');
   $('#print-qr-wait').textContent = 'Đang tạo mã…';
-  $('#print-qr-note').textContent = motion ? 'Quét bằng camera điện thoại để tải ảnh động' : 'Quét bằng camera điện thoại để tải ảnh gốc và GIF';
+  const guide = motion ? 'Quét bằng camera điện thoại để tải ảnh động' : 'Quét bằng camera điện thoại để tải ảnh gốc và GIF';
+  note.textContent = guide;
+  const q = CFG.galleryQR || {};
+  if (q.enabled && q.mode === 'session' && state.qrUrl && out.kind !== 'video' && CFG.gallery && CFG.gallery.enabled) {
+    makeQRCached(state.qrUrl).then((d) => {
+      if (state.lastOutput !== out || !d || qr.getAttribute('src')) return;
+      qr.src = d;
+      note.textContent = guide + ' · ảnh hiện sau vài giây';
+    });
+  }
   ensureShare().then((res) => {
     if (state.lastOutput !== out || !res) return;
     if (res.qrDataUrl) qr.src = res.qrDataUrl;
-    if (!res.cloud) $('#print-qr-note').textContent = 'Điện thoại cần dùng chung Wi‑Fi với máy này';
-  }).catch(() => { if (state.lastOutput === out) $('#print-qr-wait').textContent = 'Chưa tạo được mã QR'; });
+    note.textContent = res.cloud ? guide : 'Điện thoại cần dùng chung Wi‑Fi với máy này';
+  }).catch(() => { if (state.lastOutput === out && !qr.getAttribute('src')) $('#print-qr-wait').textContent = 'Chưa tạo được mã QR'; });
   Object.assign(PJ, { out, n: motion ? 0 : Math.min(state.copies || 1, printsLeft()), busy: false, done: false, err: '' });
   $('#print-status').hidden = motion;
   stopAutoBack();
