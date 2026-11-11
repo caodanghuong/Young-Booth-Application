@@ -256,13 +256,16 @@ input[type="text"], input[type="password"], input[type="number"], input[type="em
 .seg.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .decor-pane { display: none; }
 .decor-pane.show { display: grid; }
-.frame-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(var(--u) * .94); overflow-y: auto; min-height: 0; align-content: start; padding: calc(var(--u) * .4); flex: 0 1 auto; }
+.frame-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(var(--u) * .94); overflow-y: auto; min-height: 0; align-content: start; padding: calc(var(--u) * .4); flex: 0 1 auto;
+  scrollbar-gutter: stable; }
 .frame-tile { padding: calc(var(--u) * .62); border-radius: calc(var(--u) * 1.09); background: #fff; display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * .47);
   color: var(--ink); cursor: pointer; border: 2px solid var(--line); outline: 0; min-width: 0; }
 .frame-tile.on { border-color: var(--lav); outline: calc(var(--u) * .39) solid rgba(165, 139, 218, .26); }
-.frame-tile .ph { display: grid; place-items: center; height: calc(var(--u) * 9); width: 100%; }
-.frame-tile .ph img { display: block; width: calc(var(--u) * 10.16); height: auto; box-shadow: 0 calc(var(--u) * .23) calc(var(--u) * .62) rgba(59, 45, 79, .12); }
-.frame-tile .ph img.portrait { width: calc(var(--u) * 5.94); }
+.frame-tile .ph { display: grid; place-items: center; height: calc(var(--u) * 9); width: 100%; min-width: 0; }
+/* Ảnh khung co theo bề ngang ô (ô hẹp hơn 10.16u khi có thanh cuộn) — không cố định px, nếu không sẽ tràn ra mép phải. */
+.frame-tile .ph img { display: block; width: 100%; max-width: calc(var(--u) * 10.16); height: auto; max-height: 100%; object-fit: contain;
+  box-shadow: 0 calc(var(--u) * .23) calc(var(--u) * .62) rgba(59, 45, 79, .12); }
+.frame-tile .ph img.portrait { width: auto; height: 100%; max-width: 100%; }
 .frame-tile .ph img:not([src]) { visibility: hidden; }
 .frame-tile .nm { font-size: calc(var(--u) * .94); font-weight: 700; text-align: center; }
 .frame-tile.missing { opacity: .45; cursor: not-allowed; }
