@@ -129,9 +129,9 @@ function externalEventFrames() {
 ipcMain.handle('booth:eventFrames', async () => externalEventFrames());
 
 // Khung riêng của từng luồng (YoungBooth_UI_Redesign_Spec.md mục 11.3): C:\YoungBooth-Frames\flows\<luồng>\frames.json
-// (birthday, wedding). Mỗi phần tử: { id, name, mode: 'A'|'B'|'C'|'F' (hoặc kk/nn/nk/dd), std?, background, ink, overlay, thumb, texts? }.
+// (birthday, wedding, students). Mỗi phần tử: { id, name, mode: 'A'|'B'|'C'|'F' (hoặc kk/nn/nk/dd), std?, background, ink, overlay, thumb, texts? }.
 // Luồng Event dùng hồ sơ sự kiện (webadmin), không đọc ở đây. Khung của Normal giữ ở vị trí cũ.
-const FLOW_IDS = ['birthday', 'wedding'];
+const FLOW_IDS = ['birthday', 'wedding', 'students'];
 const KIND_TO_MODE = { kk: 'A', nn: 'B', nk: 'C', dd: 'F' };
 function flowFrames() {
   const out = {};
@@ -261,6 +261,21 @@ function createWindow() {
 
   mainWindow.setMenuBarVisibility(false);
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+
+  // Nhật ký lỗi giao diện (userData/app-log.txt): lỗi JS / console.error của màn hình khách → dò lỗi khó tái hiện
+  // (vd màn Trang trí trống). Giữ tối đa ~1 MB (quá thì cắt nửa cũ).
+  const appLog = (line) => {
+    try {
+      const lf = path.join(app.getPath('userData'), 'app-log.txt');
+      if (fs.existsSync(lf) && fs.statSync(lf).size > 1024 * 1024) fs.writeFileSync(lf, fs.readFileSync(lf, 'utf8').slice(-512 * 1024));
+      fs.appendFileSync(lf, new Date().toISOString() + ' ' + line + '\r\n');
+    } catch (_e) {}
+  };
+  mainWindow.webContents.on('console-message', (_e, level, message, line, sourceId) => {
+    // bỏ thông báo khởi động của bộ dò mặt (MediaPipe/TensorFlow in "INFO: ..." ra kênh lỗi) — không phải lỗi
+    if (level >= 3 && !/^(INFO|I\d{4}|W\d{4}):?\s|TensorFlow Lite/.test(String(message))) appLog('[loi] ' + message + ' @' + String(sourceId || '').split('/').pop() + ':' + line);
+  });
+  mainWindow.webContents.on('render-process-gone', (_e, d) => appLog('[renderer] ' + (d && d.reason)));
 
   // In kiosk mode, block every close attempt (Alt+F4, etc.) unless staff
   // triggered the secret exit shortcut.
@@ -546,14 +561,17 @@ ipcMain.handle('booth:pageShape', async (_evt, { printerName }) => {
   const safe = key.replace(/'/g, "''");
   const ps = 'Add-Type -AssemblyName System.Drawing; $s = New-Object Drawing.Printing.PrinterSettings; ' +
     (safe ? `$s.PrinterName = '${safe}'; ` : '') +
-    'if (-not $s.IsValid) { exit 2 }; $b = $s.DefaultPageSettings.Bounds; Write-Output ("{0} {1}" -f $b.Width, $b.Height)';
+    'if (-not $s.IsValid) { exit 2 }; $p = $s.DefaultPageSettings; $b = $p.Bounds; $r = $p.PrinterResolution; ' +
+    'Write-Output ("{0} {1} {2} {3}" -f $b.Width, $b.Height, $r.X, $r.Y)';
   const res = await new Promise((resolve) => {
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps],
       { timeout: 10000, windowsHide: true }, (err, stdout) => {
-        const m = /(\d+)\s+(\d+)/.exec(String(stdout || ''));
+        const m = /(\d+)\s+(\d+)(?:\s+(-?\d+)\s+(-?\d+))?/.exec(String(stdout || ''));
         if (err || !m) return resolve({ ok: false, reason: err ? err.message : 'no-output' });
         const w = +m[1], h = +m[2];
-        resolve({ ok: true, width: w, height: h, landscape: w > h });
+        // độ phân giải driver (điểm/inch); giá trị âm = mức chất lượng (Draft/High…), không phải dpi → bỏ
+        const dx = +m[3] > 0 ? +m[3] : 0, dy = +m[4] > 0 ? +m[4] : 0;
+        resolve({ ok: true, width: w, height: h, landscape: w > h, dpiX: dx, dpiY: dy });
       });
   });
   if (res.ok) _pageShapeCache[key] = { at: Date.now(), res };
@@ -579,19 +597,22 @@ try {
   $pb0 = $doc.DefaultPageSettings.Bounds
   $rot = 'khong'
   if (($pb0.Width -gt $pb0.Height) -ne ($img.Width -gt $img.Height)) { $img.RotateFlip([Drawing.RotateFlipType]::Rotate90FlipNone); $rot = 'co' }
+  $st = @{ dev = 0 }
   $doc.add_PrintPage({
     param($s, $e)
     $pb = $e.PageBounds
     $e.Graphics.TranslateTransform(-$e.PageSettings.HardMarginX, -$e.PageSettings.HardMarginY)
     $k = [Math]::Max($pb.Width / $img.Width, $pb.Height / $img.Height)
     $w = $img.Width * $k; $h = $img.Height * $k
-    $e.Graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    # tỉ lệ điểm ảnh ảnh → điểm ảnh máy in. App đã dựng đúng cỡ trang (≈1:1) → chép thẳng, KHÔNG nội suy (giữ nét)
+    $st.dev = $k * $e.Graphics.DpiX / 100
+    $e.Graphics.InterpolationMode = if ([Math]::Abs($st.dev - 1) -lt 0.004) { [Drawing.Drawing2D.InterpolationMode]::NearestNeighbor } else { [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic }
     $e.Graphics.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
     $e.Graphics.DrawImage($img, [single](($pb.Width - $w) / 2), [single](($pb.Height - $h) / 2), [single]$w, [single]$h)
     $e.HasMorePages = $false
   })
   $doc.Print()
-  Write-Output ("OK {0} {1}x{2} xoay={3} kho={4}" -f $doc.PrinterSettings.PrinterName, $pb0.Width, $pb0.Height, $rot, $doc.DefaultPageSettings.PaperSize.PaperName)
+  Write-Output ("OK {0} {1}x{2} xoay={3} kho={4} anh={5}x{6} tyle={7:0.0000}" -f $doc.PrinterSettings.PrinterName, $pb0.Width, $pb0.Height, $rot, $doc.DefaultPageSettings.PaperSize.PaperName, $img.Width, $img.Height, $st.dev)
 } finally { $img.Dispose() }
 `;
 function printViaGdi(dataUrl, opts) {
@@ -811,14 +832,35 @@ ipcMain.handle('booth:setEventMode', async (_evt, { enabled, activeEventId }) =>
 
 // Cài đặt trong app (đã qua PIN): Luồng chụp (spec mục 11) — luồng mặc định + bật/tắt từng luồng.
 // Luồng Event = hồ sơ sự kiện: bật/tắt + sự kiện đang chạy lưu ở eventMode (webadmin dùng chung).
-ipcMain.handle('booth:setFlows', async (_evt, { def, enabled, activeEventId }) => {
-  const ids = ['normal', 'birthday', 'event', 'wedding'];
+ipcMain.handle('booth:setFlows', async (_evt, { def, enabled, activeEventId, names, dates, photoid }) => {
+  const ids = ['normal', 'birthday', 'event', 'wedding', 'students', 'photoid'];
   const on = {};
   ids.forEach((id) => { on[id] = !!(enabled && enabled[id]); });
   const d = ids.includes(def) ? def : 'normal';
   on[d] = true;   // luồng mặc định luôn bật
   const s = getSettings();
-  s.flows = Object.assign({}, s.flows || {}, { default: d, enabled: { normal: on.normal, birthday: on.birthday, wedding: on.wedding } });
+  s.flows = Object.assign({}, s.flows || {}, { default: d, enabled: { normal: on.normal, birthday: on.birthday, wedding: on.wedding, students: on.students, photoid: on.photoid } });
+  // Tên hiện ở màn chọn kiểu: Sinh nhật = tên bé · Đám cưới = tên cô dâu & chú rể
+  if (names && typeof names === 'object') {
+    const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    s.flows.names = { birthday: clean(names.birthday), wedding: clean(names.wedding), students: clean(names.students) };
+    delete s.flows.birthdayName;
+  }
+  // Ngày cưới hiện ở màn chờ Wedding ('YYYY-MM-DD' hoặc trống)
+  if (dates && typeof dates === 'object') {
+    const d = String(dates.wedding || '').trim();
+    s.flows.dates = { wedding: /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '' };
+  }
+  // Luồng PhotoID (ảnh thẻ): kiểu chụp Nam / Nữ + nền Trắng / Xanh nào đang mở cho khách. Mỗi nhóm luôn còn ít nhất 1 lựa chọn.
+  if (photoid && typeof photoid === 'object') {
+    const pick = (src, keys) => {
+      const o = {};
+      keys.forEach((k) => { o[k] = !!(src && src[k]); });
+      if (!keys.some((k) => o[k])) keys.forEach((k) => { o[k] = true; });
+      return o;
+    };
+    s.flows.photoid = { genders: pick(photoid.genders, ['male', 'female']), backgrounds: pick(photoid.backgrounds, ['white', 'blue']) };
+  }
   s.eventMode = { enabled: on.event, activeEventId: safeId(activeEventId) };
   const saved = saveSettings(s);
   return { ok: true, settings: settingsStore.publicView(saved) };
@@ -828,7 +870,7 @@ ipcMain.handle('booth:setFlows', async (_evt, { def, enabled, activeEventId }) =
 const COLOR_KEYS = ['exposure', 'brilliance', 'highlights', 'shadows', 'contrast', 'brightness', 'blackPoint', 'saturation', 'vibrance', 'warmth', 'tint', 'sharpness', 'definition', 'noise', 'vignette'];
 const COLOR_POSITIVE = ['sharpness', 'definition', 'noise'];   // thanh 0…100
 ipcMain.handle('booth:setColor', async (_evt, { flow, cfg }) => {
-  if (!['normal', 'birthday', 'event', 'wedding'].includes(flow)) return { ok: false, reason: 'luồng không hợp lệ' };
+  if (!['normal', 'birthday', 'event', 'wedding', 'students'].includes(flow)) return { ok: false, reason: 'luồng không hợp lệ' };
   const clean = (o) => {
     const r = {};
     COLOR_KEYS.forEach((k) => {

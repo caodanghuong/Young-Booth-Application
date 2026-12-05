@@ -5,8 +5,10 @@ const CFG = window.BOOTH_CONFIG;
 document.documentElement.style.setProperty('--accent1', CFG.brand.accent1);
 document.documentElement.style.setProperty('--accent2', CFG.brand.accent2);
 if (CFG.brand.accent3) document.documentElement.style.setProperty('--accent3', CFG.brand.accent3);
-// Logo thật ở màn chờ (C:\YoungBooth-Frames\logo.png); thiếu file → ẩn ảnh.
-{ const lg = document.getElementById('home-logo'); if (lg) lg.addEventListener('error', () => { lg.style.display = 'none'; }); }
+// Logo thật ở màn chờ: ưu tiên C:\YoungBooth-Frames\logo-man-hinh.png (nền trong suốt, cắt sát chữ — lấp đầy khung trắng),
+// thiếu → logo.png (bản dùng cho bản in, có sẵn nền be bo góc); thiếu cả 2 → ẩn ảnh. logo.png giữ nguyên vì bản in đặt theo tỉ lệ 354×113.
+{ const lg = document.getElementById('home-logo');
+  if (lg) lg.addEventListener('error', () => { if (!/\/logo\.png$/.test(lg.src)) lg.src = 'file:///C:/YoungBooth-Frames/logo.png'; else lg.style.display = 'none'; }); }
 
 // Hộp thông báo theo giao diện app, thay cho alert() mặc định của Windows (không chặn luồng).
 (function setupNotice() {
@@ -102,7 +104,6 @@ const screens = {
   decor: $('#screen-decor'),
   processing: $('#screen-processing'),
   print: $('#screen-print'),
-  occasion: $('#screen-occasion'),
 };
 const video = $('#video');
 const liveImg = $('#live-img');
@@ -135,21 +136,17 @@ function show(name) {
   // Màn In: chỉ StepBar. Đang xử lý: ẩn Quay lại / Huỷ để không cắt ngang lúc ghép ảnh.
   $('#tb-back').hidden = name === 'print' || name === 'processing';
   $('#tb-cancel').hidden = name === 'print' || name === 'processing';
-  // Chọn dịp: trước bước 1 của từng luồng → không có StepBar, giữa thanh là logo.
-  tb.classList.toggle('occ', name === 'occasion');
-  $('#tb-logo').hidden = name !== 'occasion';
 }
 // Sự kiện chỉ có 1 kiểu → bỏ màn Chọn kiểu (Quay lại ở màn Chụp về thẳng màn chờ).
 const skipModeScreen = () => !!state.flow && flowModes().length === 1;
 function goBack() {
   if (state.retaking) return;
   switch (_screen) {
-    case 'occasion': goHome(); break;
-    case 'mode': if (multiFlow()) openOccasion(); else goHome(); break;
+    case 'mode': if (state.flowId === 'photoid') photoIdBack(); else goHome(); break;
     case 'pay': stopPayPoll(); show('mode'); break;
     case 'capture':
       if (state.busy) abortRun();
-      if (!skipModeScreen()) { buildModeGrid(); show('mode'); } else if (multiFlow()) openOccasion(); else goHome();
+      if (!skipModeScreen()) { buildModeGrid(); show('mode'); } else goHome();
       break;
     case 'select': openCaptureScreen(); break;
     case 'decor': openSelectScreen(); break;
@@ -178,19 +175,37 @@ async function startWebcam() {
   video.style.display = 'block';
   if (state.stream) return;
   try {
-    const videoConstraints = {
-      width: { ideal: CFG.camera.width }, height: { ideal: CFG.camera.height },
-    };
-    if (state.webcamDeviceId) videoConstraints.deviceId = { exact: state.webcamDeviceId };
-    else videoConstraints.facingMode = 'user';
-    try {
-      state.stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
-    } catch (err) {
-      // Saved camera unplugged/renamed → fall back to the default camera instead of failing.
-      if (!state.webcamDeviceId || err.name !== 'OverconstrainedError' && err.name !== 'NotFoundError') throw err;
-      delete videoConstraints.deviceId;
-      state.stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
+    // Chưa chọn camera (hoặc đang trỏ vào camera ảo) → tự chọn camera thật; để Windows tự chọn hay ra camera ảo (hình đen).
+    const cams = await listWebcams(true);
+    const cur = cams.find((c) => c.deviceId === state.webcamDeviceId);
+    if (cams.length && cams[0].label && (!cur || (isVirtualCam(cur.label) && cams.some((c) => !isVirtualCam(c.label))))) {
+      state.webcamDeviceId = preferredWebcam(cams).deviceId;
     }
+    const base = { width: { ideal: CFG.camera.width }, height: { ideal: CFG.camera.height } };
+    // Thứ tự thử: camera đã chọn → camera thật khác → camera ảo (đường cùng) → mặc định của Windows.
+    // "Đang bận" (NotReadableError): camera ảo Mirametrix của LG giữ camera thật thêm chốc lát sau khi đóng → chờ rồi thử lại.
+    const order = [];
+    const add = (c) => { if (c && !order.includes(c.deviceId)) order.push(c.deviceId); };
+    add(cams.find((c) => c.deviceId === state.webcamDeviceId));
+    cams.filter((c) => !isVirtualCam(c.label)).forEach(add);
+    cams.forEach(add);
+    let lastErr = null;
+    for (const id of order.concat([null])) {
+      for (let attempt = 0; attempt < (id ? 4 : 1); attempt++) {
+        try {
+          const vc = Object.assign({}, base, id ? { deviceId: { exact: id } } : { facingMode: 'user' });
+          state.stream = await navigator.mediaDevices.getUserMedia({ video: vc, audio: false });
+          if (id) state.webcamDeviceId = id;
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (err.name !== 'NotReadableError' && err.name !== 'AbortError') break;   // rút / đổi tên / không hợp → thử camera kế
+          await wait(700);
+        }
+      }
+      if (state.stream) break;
+    }
+    if (!state.stream) throw lastErr || new Error('không có camera');
     video.srcObject = state.stream;
     videoWrap.classList.toggle('mirror', !!CFG.camera.mirror);
     await video.play().catch(() => {});
@@ -314,6 +329,12 @@ function applyLivePreviewFilter() {
 }
 
 // ---- source selector (webcam vs Canon) ----
+// Camera ảo / hồng ngoại (không cho hình chụp được): Mirametrix (LG Glance), OBS, ManyCam, XSplit, Snap, NVIDIA Broadcast,
+// camera IR Windows Hello. Máy kiosk LG 14/11/2026: Windows đưa "Mirametrix Virtual Camera" lên đầu → màn Chụp đen.
+const isVirtualCam = (label) => /virtual|mirametrix|\bobs\b|manycam|xsplit|snap camera|broadcast|\bIR\b|IR-|infrared|hồng ngoại/i.test(label || '');
+// Ưu tiên: máy ảnh Canon/EOS (UVC) → camera thật đầu tiên → (không có) camera đầu danh sách.
+const preferredWebcam = (cams) => cams.find((c) => /canon|eos/i.test(c.label) && !isVirtualCam(c.label))
+  || cams.find((c) => c.label && !isVirtualCam(c.label)) || cams[0];
 async function listWebcams(allowPrompt = true) {
   try {
     let devices = await navigator.mediaDevices.enumerateDevices();
@@ -372,9 +393,10 @@ async function buildSourceBar(allowPrompt = true) {
 
   // No (valid) saved choice yet → prefer a Canon camera (e.g. EOS R50 via UVC) over the laptop cam,
   // so what the picker shows is what actually gets opened.
-  if (cams.length && cams[0].label && !cams.some((c) => c.deviceId === state.webcamDeviceId)) {
-    const preferred = cams.find((c) => /canon|eos/i.test(c.label)) || cams[0];
-    state.webcamDeviceId = preferred.deviceId;
+  // Chọn đã lưu là camera ẢO (vd Mirametrix của LG — chỉ ra hình đen) trong khi có camera thật → đổi sang camera thật.
+  const saved = cams.find((c) => c.deviceId === state.webcamDeviceId);
+  if (cams.length && cams[0].label && (!saved || (isVirtualCam(saved.label) && cams.some((c) => !isVirtualCam(c.label))))) {
+    state.webcamDeviceId = preferredWebcam(cams).deviceId;
   }
 
   // Webcam device picker (only when webcam chosen and more than one exists)
@@ -436,6 +458,7 @@ function buildModeGrid() {
   const grid = $('#mode-grid'), motion = $('#mode-motion');
   grid.innerHTML = '';
   if (motion) motion.innerHTML = '';
+  if (state.flowId === 'photoid') { buildPhotoIdGrid(); return; }
   let nPhoto = 0;
   flowModes().forEach((m) => {
     const price = modePrice(m);
@@ -455,19 +478,140 @@ function buildModeGrid() {
     nPhoto++;
     const card = document.createElement('button');
     card.type = 'button';
-    card.className = 'mode-card';
+    // Thẻ khách vừa chọn (quay lại từ màn Chụp) có viền tím + dấu ✓ — thiết kế young-booth-modern-pastel-selection.html
+    card.className = 'mode-card' + (state.mode && state.mode.id === m.id ? ' selected' : '');
     // Ô minh hoạ: bản in thu nhỏ đúng bố cục mục 6 (khung mặc định ghép ảnh minh hoạ — buildModeThumbs).
     const preview = (state.modeThumbs && state.modeThumbs[m.id]) || m.thumb || m.overlay;
     const em = applyFrame(m, defaultFrame(m));
-    card.innerHTML = `<span class="ph">${preview ? `<img class="${isPortrait(em) ? 'portrait' : ''}" src="${preview}" alt="">` : ''}</span>` +
+    card.innerHTML = `<span class="check"><svg><use href="#i-check"/></svg></span>` +
+      `<span class="ph">${preview ? `<img class="${isPortrait(em) ? 'portrait' : ''}" src="${preview}" alt="">` : ''}</span>` +
       `<span class="row"><span class="nm">${esc(m.name)}</span>${price ? `<span class="price">${esc(price)}</span>` : ''}</span>` +
-      `<span class="badge">${shotsLabel(m)}</span>`;
+      `<span class="badge"><svg><use href="#i-frame"/></svg>${shotsLabel(m)}</span>` +
+      `<span class="go"><svg><use href="#i-right"/></svg></span>`;
     const im = card.querySelector('img');
     if (im) im.addEventListener('error', () => im.remove());
     card.addEventListener('click', () => chooseMode(m));
     grid.appendChild(card);
   });
   grid.className = 'mode-grid' + (nPhoto < 4 ? ' n' + Math.max(1, nPhoto) : '');
+}
+
+// ---- Luồng PhotoID: màn chọn kiểu dùng chung #screen-mode, 2 bước (Nam/Nữ → Trắng/Xanh) ----
+// state.photoId = { gender, bg } của lượt đang chọn; gender trống = đang ở bước chọn kiểu.
+state.photoId = null;
+// Hình minh hoạ ảnh thẻ (SVG): bán thân nam (tóc ngắn, áo vest, cà vạt) / nữ (tóc dài) trên nền màu.
+function photoIdArt(gender, bg) {
+  const fill = bg === 'blue' ? '#3B7DD8' : '#FFFFFF', skin = '#F1D2BC', hair = '#2E2530', suit = gender === 'female' ? '#5B4A7A' : '#2F3445';
+  const hairBack = gender === 'female'
+    ? `<path d="M30 44c0-20 13-31 30-31s30 11 30 31v38c0 6-5 9-10 9H40c-5 0-10-3-10-9z" fill="${hair}"/>` : '';
+  const hairTop = gender === 'female'
+    ? `<path d="M37 42c2-15 11-22 23-22s21 7 23 22c-8-6-17-9-27-8-7 1-13 4-19 8z" fill="${hair}"/>`
+    : `<path d="M38 43c-1-16 9-25 22-25s23 9 22 25c-3-6-6-9-9-10-8 3-18 3-27 0-4 2-6 5-8 10z" fill="${hair}"/>`;
+  const collar = gender === 'female' ? '' : '<path d="M50 104l10 5 10-5-10 16z" fill="#fff"/><path d="M60 109l-5 22 5 8 5-8z" fill="#8A5BF0"/>';
+  return `<svg class="pid-art" viewBox="0 0 120 150" role="img" aria-hidden="true">` +
+    `<rect x=".75" y=".75" width="118.5" height="148.5" rx="6" fill="${fill}" stroke="#D9D2E6" stroke-width="${bg === 'white' ? 1.5 : 0}"/>` +
+    hairBack + `<path d="M14 150c2-30 20-46 46-46s44 16 46 46z" fill="${suit}"/>` +
+    `<rect x="52" y="70" width="16" height="38" rx="6" fill="${skin}"/>` +
+    `<ellipse cx="60" cy="50" rx="21" ry="25" fill="${skin}"/>` + hairTop + collar + '</svg>';
+}
+function buildPhotoIdGrid() {
+  const grid = $('#mode-grid'), cfg = photoIdCfg(), pid = state.photoId || {};
+  const step = pid.gender ? 'bg' : 'gender';
+  const title = document.querySelector('#screen-mode .screen-title');
+  const gName = (PHOTO_ID.genders.find((g) => g.id === pid.gender) || {}).name || '';
+  if (title) title.innerHTML = step === 'gender' ? 'Chụp <em>ảnh thẻ</em><span>Chọn kiểu chụp</span>'
+    : `Chọn <em>màu nền</em><span>Ảnh thẻ ${esc(gName)}</span>`;
+  const items = step === 'gender'
+    ? cfg.genders.map((g) => ({ id: g.id, name: g.name, art: photoIdArt(g.id, cfg.backgrounds[0].id), badge: 'Ảnh thẻ' }))
+    : cfg.backgrounds.map((b) => ({ id: b.id, name: b.name, art: photoIdArt(pid.gender, b.id), badge: 'Ảnh thẻ ' + gName }));
+  items.forEach((it) => {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'mode-card pid-card' + (step === 'bg' && pid.bg === it.id ? ' selected' : '');
+    card.innerHTML = `<span class="check"><svg><use href="#i-check"/></svg></span><span class="ph">${it.art}</span>` +
+      `<span class="row"><span class="nm">${esc(it.name)}</span></span>` +
+      `<span class="badge"><svg><use href="#i-idcard"/></svg>${esc(it.badge)}</span>` +
+      `<span class="go"><svg><use href="#i-right"/></svg></span>`;
+    card.addEventListener('click', () => (step === 'gender' ? pickPhotoIdGender(it.id) : pickPhotoIdBg(it.id)));
+    grid.appendChild(card);
+  });
+  grid.className = 'mode-grid' + (items.length < 4 ? ' n' + Math.max(1, items.length) : '');
+}
+// Vào luồng PhotoID: chỉ 1 kiểu / 1 nền đang mở → tự chọn, bỏ qua bước đó.
+function enterPhotoId() {
+  state.photoId = null;
+  if (window.YBPhotoId) YBPhotoId.preload();   // nạp sẵn bộ tách nền trong lúc khách chọn
+  const cfg = photoIdCfg();
+  if (cfg.genders.length === 1) { pickPhotoIdGender(cfg.genders[0].id); return; }
+  buildModeGrid(); show('mode');
+}
+function pickPhotoIdGender(g) {
+  state.photoId = { gender: g, bg: null };
+  const cfg = photoIdCfg();
+  if (cfg.backgrounds.length === 1) { pickPhotoIdBg(cfg.backgrounds[0].id); return; }
+  buildModeGrid(); show('mode');
+}
+async function pickPhotoIdBg(b) {
+  state.photoId = Object.assign({}, state.photoId, { bg: b });
+  const female = state.photoId.gender === 'female';
+  await chooseMode(photoIdMode());
+  if (female && state.adj) state.adj.m = Math.max(state.adj.m || 0, 2);   // Nữ: mịn da mức Vừa
+}
+// Kiểu chụp của lượt ảnh thẻ: chụp 3 tấm · chọn 1 · viền ngắm 2:3 dọc · in 4 ảnh 4 × 6 cm trên tờ 4 × 6 inch dọc.
+// Toạ độ ô ở đây theo tờ 1200 × 1800 (300 dpi) cho bản xem trước; bản in dựng lại theo cỡ trang máy in (composeForPrinter).
+function photoIdMode(pid = state.photoId || {}) {
+  const g = PHOTO_ID.genders.find((x) => x.id === pid.gender) || PHOTO_ID.genders[0];
+  const b = PHOTO_ID.backgrounds.find((x) => x.id === pid.bg) || PHOTO_ID.backgrounds[0];
+  const L = YBPhotoId.layout(1200, 1800, 300);
+  return Object.assign({ id: 'PID', kind: 'photo', idPhoto: true, name: 'Ảnh thẻ ' + g.name + ' · ' + b.name,
+    desc: '4 ảnh 4 × 6 cm', captureCount: 3, select: 1, guideRatio: YBPhotoId.PHOTO_MM.w / YBPhotoId.PHOTO_MM.h,
+    background: '#FFFFFF', bgColor: b.color, bgName: b.name, qr: false, paper: '4x6', noRotate: true }, L);
+}
+function photoIdCaption(m) {
+  return 'Ảnh thẻ 4 × 6 cm · ' + (m.bgName || '') + ' · ' + (CFG.brand.footer || 'YOUNG BOOTH') + ' · ' + dateStr();
+}
+// Ảnh đã chỉnh màu (+ mịn da) rồi thay nền. hq = bản in (ảnh gốc) · không hq = bản xem trước (nhỏ, giữ cache).
+// Không tách được nền → null.
+const _pidCache = new WeakMap();
+async function pidFrame(src, hq) {
+  const color = (state.mode && state.mode.bgColor) || '#FFFFFF';
+  await ensureFaces([src]);
+  const key = currentLook().key + '|' + color;
+  const e = _pidCache.get(src) || {};
+  if (!hq && e.key === key && e.lo) return e.lo;
+  const out = await YBPhotoId.replaceBg(frameFor(src, hq), color, hq ? 2000 : 900);
+  if (!out) return null;
+  out._pidFinal = true;
+  if (!hq) _pidCache.set(src, { key, lo: out });
+  return out;
+}
+// Bấm "In ảnh thẻ": tách nền trên ảnh gốc → ghép 4 ảnh → màn In (tự in như các kiểu khác).
+async function finishPhotoId() {
+  const run = state.runId;
+  const src = state.captured[state.selOrder[0]];
+  show('processing');
+  $('#proc-text').textContent = 'Đang tách nền và dựng ảnh thẻ…';
+  await wait(40);
+  try {
+    const f = await pidFrame(src, true);
+    if (run !== state.runId) return;
+    if (!f) { alert('Chưa tách được nền ảnh. Nhờ nhân viên kiểm tra rồi thử lại.'); openSelectScreen(); return; }
+    state.rawFrames = [f]; state.stickers = []; state.zoom = {};
+    const out = await composeFinal();
+    if (run !== state.runId) return;
+    state.lastOutput = out; state._shareRes = null;
+    openPrintScreen();
+  } catch (e) {
+    if (run !== state.runId) return;
+    console.error('[ảnh thẻ] ' + (e && (e.stack || e.message)));
+    alert('Lỗi khi dựng ảnh thẻ: ' + e.message);
+    openSelectScreen();
+  }
+}
+// Quay lại trong luồng PhotoID: bước chọn nền → bước chọn kiểu (nếu có hơn 1 kiểu), còn lại → màn chờ.
+function photoIdBack() {
+  if (state.photoId && state.photoId.gender && photoIdCfg().genders.length > 1) { state.photoId = null; buildModeGrid(); return; }
+  goHome();
 }
 
 // Ảnh mẫu cho thẻ chọn kiểu + màn chờ: ghép KHUNG THẬT với ảnh minh hoạ, dựng 1 lần lúc mở app
@@ -484,6 +628,25 @@ function placeholderFrame(w, h, i) {
   x.beginPath(); x.ellipse(w / 2, h * 0.55, u * 0.17, u * 0.21, 0, 0, Math.PI * 2); x.fill();
   return c;
 }
+// Ảnh mẫu THẬT cho ô ảnh của thẻ chọn kiểu + màn chờ (renderer/demo/, đóng gói theo app). Kiểu chụp nhiều ảnh: liệt kê
+// theo thứ tự ô, thiếu thì lặp lại. Kiểu không có (hoặc file lỗi) → hình người vẽ sẵn (placeholderFrame).
+const DEMO_PHOTOS = { A: ['demo/A.jpg'], B: ['demo/B-1.jpg', 'demo/B-2.jpg'], C: ['demo/C-1.jpg', 'demo/C-2.jpg', 'demo/C-3.jpg', 'demo/C-4.jpg'],
+  F: ['demo/F-1.jpg', 'demo/F-2.jpg', 'demo/F-3.jpg', 'demo/F-4.jpg'] };
+const _demoCache = {};
+function loadDemoPhoto(src) {
+  if (!_demoCache[src]) _demoCache[src] = new Promise((resolve) => {
+    const im = new Image();
+    im.onload = () => { const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0); resolve(c); };
+    im.onerror = () => resolve(null);
+    im.src = src;
+  });
+  return _demoCache[src];
+}
+async function demoFrames(modeId, n) {
+  const list = DEMO_PHOTOS[modeId] || [];
+  return Promise.all(Array.from({ length: n }, async (_, i) =>
+    (list.length && await loadDemoPhoto(list[i % list.length])) || placeholderFrame(900, 1100, i)));
+}
 async function buildModeThumbs() {
   state.modeThumbs = state.modeThumbs || {};
   const keep = { beauty: state.beauty, filter: state.filter };
@@ -495,8 +658,10 @@ async function buildModeThumbs() {
     for (const m of CFG.modes) {
       if (!(m.slots && m.canvas) || m.mergeInto) continue;
       state.mode = m;
-      const n = m.select || m.captureCount || 1;
-      state.rawFrames = Array.from({ length: n }, (_, i) => placeholderFrame(900, 1100, i));
+      const n = framePhotos(m, defaultFrame(m));   // khung luồng có thể khác số ảnh (vd dải 3 ảnh của kiểu Nhật Ký)
+      const frames = await demoFrames(m.id, n);
+      if (state.mode !== m) { touched = true; break; }   // khách bấm chọn kiểu trong lúc tải ảnh mẫu
+      state.rawFrames = frames;
       let c;
       try { c = await composeTemplate(applyFrame(m, defaultFrame(m)), { zoom: false }); } catch (e) { console.warn('[thumb]', m.id, e.message); continue; }
       if (state.mode !== m) { touched = true; break; }   // khách đã bấm chọn kiểu → dừng, không ghi đè
@@ -515,7 +680,7 @@ async function buildModeThumbs() {
         for (const f of eventFramesFor(ev, m)) {
           if (fan.length >= 3) break;
           state.mode = m;
-          state.rawFrames = Array.from({ length: m.select || m.captureCount || 1 }, (_, i) => placeholderFrame(900, 1100, i));
+          state.rawFrames = Array.from({ length: framePhotos(m, f) }, (_, i) => placeholderFrame(900, 1100, i));
           let c;
           try { c = await composeTemplate(applyFrame(m, f), { zoom: false }); } catch (e) { console.warn('[thumb]', f.id, e.message); continue; }
           if (state.mode !== m || state.flow !== ev) { touched = true; break; }
@@ -562,6 +727,7 @@ async function chooseMode(m) {
 async function beginCapture(m) { await openCaptureScreen(); }
 async function openCaptureScreen() {
   show('capture');
+  $('#cam-hint-top').textContent = camHint();
   mountCam($('#cam-host'));
   renderCapPanel();
   await startCamera();
@@ -572,12 +738,17 @@ async function openCaptureScreen() {
 // ---- Khung camera + viền nét đứt (spec mục 5) ----
 // Tỉ lệ chung R (3:2) của vùng in trong khung camera và mọi ô ảnh — đổi 1 số ở PRINT_STD.ratio.
 const PRINT_RATIO = (CFG.printStd && CFG.printStd.ratio) || 1.5;
+// Tỉ lệ viền nét đứt của lượt đang chụp: kiểu chụp có thể khai guideRatio riêng (ảnh thẻ 4 × 6 cm = 2:3 dọc).
+const guideRatio = () => (state.mode && state.mode.guideRatio) || PRINT_RATIO;
+// Chữ nhắc trên khung camera theo kiểu chụp.
+const camHint = () => (state.mode && state.mode.idPhoto ? 'Nhìn thẳng · đặt khuôn mặt vào khung oval' : 'Đứng trong khung sáng để vào ảnh in');
 const uPx = () => Math.min(window.innerWidth / 100, window.innerHeight * 1.6 / 100);
 // Dời khung camera vào host (màn Chụp hoặc hộp thoại Chụp lại) rồi tính lại kích thước.
 function mountCam(host) {
   if (videoWrap.parentNode !== host) host.appendChild(videoWrap);
   const guide = !!(state.mode && state.mode.kind === 'photo' && CFG.showCaptureGuide !== false);
   videoWrap.classList.toggle('no-guide', !guide);
+  videoWrap.classList.toggle('pid', !!(state.mode && state.mode.idPhoto));   // ảnh thẻ: thêm viền oval đặt mặt
   layoutCam();
   if (video.srcObject) video.play().catch(() => {});
 }
@@ -586,8 +757,9 @@ function layoutCam() {
   const host = videoWrap.parentNode;
   if (!host || !host.clientWidth || !host.clientHeight) return;
   const W = host.clientWidth, H = host.clientHeight, i = 0.78 * uPx();
-  let fw = W, fh = (W - 2 * i) / PRINT_RATIO + 2 * i;
-  if (fh > H) { fh = H; fw = (H - 2 * i) * PRINT_RATIO + 2 * i; }
+  const R = guideRatio();
+  let fw = W, fh = (W - 2 * i) / R + 2 * i;
+  if (fh > H) { fh = H; fw = (H - 2 * i) * R + 2 * i; }
   videoWrap.style.width = Math.floor(fw) + 'px';
   videoWrap.style.height = Math.floor(fh) + 'px';
 }
@@ -595,7 +767,7 @@ window.addEventListener('resize', layoutCam);
 // Cắt ảnh gốc đúng vùng trong viền nét đứt (3:2). Ảnh hiện trong khung theo object-fit: cover → tính vùng đang thấy
 // trên ảnh gốc rồi lấy phần tương ứng với viền. Ảnh full-res Canon cùng khung hình với live view nên dùng chung phép tính.
 function cropToGuide(src) {
-  const sw = src.width, sh = src.height;
+  const sw = src.width, sh = src.height, PRINT_RATIO = guideRatio();
   const fr = videoWrap.getBoundingClientRect(), g = $('#print-guide').getBoundingClientRect();
   let cw, ch, cx = sw / 2, cy = sh / 2;
   if (fr.width && fr.height && g.width && g.height) {
@@ -871,6 +1043,7 @@ function openSelectScreen() {
     ? `Chạm để chọn ${need} ảnh · bấm Chụp lại nếu chưa ưng tấm nào`
     : 'Chưa ưng tấm nào thì bấm Chụp lại trên tấm đó';
   $('#sel-prev-title').textContent = 'Xem trước bản in · ' + m.name;
+  setLbl($('#btn-select-continue'), m.idPhoto ? 'In ảnh thẻ' : 'Tiếp tục');
   const grid = $('#select-grid');
   grid.innerHTML = '';
   state.captured.forEach((cv, idx) => {
@@ -920,12 +1093,16 @@ async function updateSelPreview() {
   const portrait = isPortrait(em);
   img.classList.toggle('portrait', portrait);
   try {
-    const url = await renderMini(em, (portrait ? 14.84 : 23.44) * uPx(), pickedFrames());
+    let frames = pickedFrames();
+    if (em && em.idPhoto) frames = await Promise.all(frames.map((f) => (f ? pidFrame(f, false).then((x) => x || f) : null)));   // ảnh thẻ: xem trước đã thay nền
+    if (run !== _selPrevRun) return;
+    const url = await renderMini(em, (portrait ? 14.84 : 23.44) * uPx(), frames);
     if (run === _selPrevRun && url) img.src = url;
   } catch (e) { console.warn('[xem trước]', e.message); }
 }
 $('#btn-select-continue').addEventListener('click', () => {
   if (state.selOrder.length !== selNeed()) return;
+  if (state.mode && state.mode.idPhoto) { finishPhotoId(); return; }
   state.rawFrames = state.selOrder.map((i) => state.captured[i]);
   openDecor();
 });
@@ -953,7 +1130,7 @@ async function retakeOne(idx) {
   finally {
     state.retaking = false;
     $('#retake-modal').classList.remove('show');
-    $('#cam-hint-top').textContent = 'Đứng trong khung sáng để vào ảnh in';
+    $('#cam-hint-top').textContent = camHint();
     mountCam($('#cam-host'));
     if (run === state.runId) { state.busy = false; if (_screen === 'select') openSelectScreen(); }
   }
@@ -1007,7 +1184,7 @@ function resampleHQ(src, sx, sy, sw, sh, W, H) {
    ảnh gốc → mịn da → Màu chuẩn của luồng → Bộ lọc khách chọn → Sáng/Ấm của khách → ảnh xuất.
    Cấu hình: CFG.color (giá trị gốc) + state.settings.color[luồng] (nhân viên chỉnh ở ⚙️ Cài đặt → Màu ảnh).
    state.filter = chip bộ lọc đang chọn { id, name } · state.adj = { b: Sáng −50…50, w: Ấm −50…50, m: Mịn da 0|1|2 }. */
-const COLOR_FLOWS = ['normal', 'birthday', 'event', 'wedding'];
+const COLOR_FLOWS = ['normal', 'birthday', 'event', 'wedding', 'students'];
 const colorFlowId = () => (COLOR_FLOWS.includes(state.flowId) ? state.flowId : 'normal');
 function colorCfg(flow = colorFlowId(), settings = state.settings) {
   const C = CFG.color || {}, saved = ((settings && settings.color) || {})[flow] || {};
@@ -1037,7 +1214,7 @@ function previewProxy(src) {
 // Ảnh để vẽ vào ô: đã chỉnh màu + mịn da (cache theo ảnh + kiểu màu). hq = true → dựng trên ẢNH GỐC (bản in, R7);
 // hq = false → dựng trên bản xem trước. _fw/_fh = kích thước ảnh gốc (giới hạn phóng to tính theo ảnh gốc).
 function frameFor(src, hq = true) {
-  if (!src || !state.beauty || !window.YBColor) return src;
+  if (!src || src._pidFinal || !state.beauty || !window.YBColor) return src;   // ảnh thẻ đã tách nền: màu đã áp trước khi tách
   const look = currentLook();
   let e = _beautyCache.get(src);
   if (!e) { e = {}; _beautyCache.set(src, e); }
@@ -1106,7 +1283,7 @@ function drawCover(ctx, src, dx, dy, dw, dh, filter, radius = 0, zoom = null) {
     og.restore();
   }
   const sharp = CFG.output && CFG.output.sharpen != null ? CFG.output.sharpen : 0.8;
-  if (k === 1 && W * H >= 90000) printSharpen(og, W, H, sharp);   // bản xem trước (thu nhỏ) bỏ làm nét cho nhanh
+  if ((k === 1 || ctx.canvas.__print) && W * H >= 90000) printSharpen(og, W, H, sharp);   // bản xem trước (thu nhỏ) bỏ làm nét cho nhanh
   ctx.save();
   if (radius > 0) roundRectPath(ctx, dx, dy, dw, dh, radius);
   else { ctx.beginPath(); ctx.rect(dx, dy, dw, dh); }
@@ -1213,7 +1390,7 @@ function loadImage(src) {
 
 /* ================= nhiều khung cho một kiểu chụp (mode.frames[]) ================= */
 // frames[0] = khung mặc định. Mỗi khung được ghi đè các trường dưới đây (KHÔNG ghi đè captureCount/select).
-const FRAME_OVERRIDES = ['background', 'logo', 'texts', 'showBrand', 'canvas', 'slots', 'paper', 'noRotate', 'cut2inch', 'qr', 'textGroup'];
+const FRAME_OVERRIDES = ['background', 'logo', 'texts', 'showBrand', 'canvas', 'slots', 'paper', 'noRotate', 'cut2inch', 'qr', 'textGroup', 'brand'];
 function readJSON(key) { try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (_e) { return {}; } }
 const getFrameVis = () => readJSON('booth.frameHidden');      // { frameId: true(ẩn)/false(hiện) } — ghi đè riêng từng khung
 const getFrameGroupsOn = () => readJSON('booth.frameGroups'); // { quockhanh: true, 'event:orientation': true, … }
@@ -1295,10 +1472,43 @@ function applyFrame(m, fr) {
 function stdOverrides(fr) {
   const L = CFG.printStd.layouts[fr.std];
   const portrait = L.canvas.h > L.canvas.w;
-  return { std: fr.std, ink: fr.ink, canvas: L.canvas, slots: L.slots, overlay: fr.overlay || null,
+  return { std: fr.std, ink: fr.ink, stripInk: fr.stripInk || null, canvas: L.canvas, slots: L.slots, overlay: fr.overlay || null,
     logo: null, qr: false, showBrand: false, cut2inch: undefined, stripCut: fr.std === 'C',
     paper: portrait ? '4x6' : '6x4', noRotate: !portrait };
 }
+// ---- Chữ riêng của luồng trên khung YoungBooth (chủ app 15/11/2026, luồng Students) ----
+// Khung chuẩn (std): dải chữ = tên trường / khẩu hiệu thay cho tên khung / ngày. Khung thiết kế riêng: vẽ 2 dòng vào khoảng trống
+// (chỗ logo + QR cũ — luồng này không in logo/QR) theo toạ độ từng khung. Khung của trường (frames.json) đã có tên → không vẽ.
+const FLOW_CAPTION = {
+  students: {
+    name: 'Trường THPT Quỳnh Lưu 4', motto: 'Thắp sáng ước mơ',
+    frames: {   // cx = tâm (mỗi phần tử 1 cột) · y = đường chân dòng tên · size = cỡ dòng tên · ink = màu theo khung
+      'A-blue-stars':   { cx: [820], w: 820, y: 1098, size: 44, ink: '#2b4a80', ink2: '#5a7fb8' },
+      'A-blue-roses':   { cx: [1240], w: 330, y: 1102, size: 34, ink: '#33518a', ink2: '#6a86b8' },
+      'B-old-but-gold': { cx: [590], y: 1652, size: 42, ink: '#6b3f2e', ink2: '#9a6a4a' },
+      'B-good-vibes':   { cx: [580], y: 1648, size: 42, ink: '#34528f', ink2: '#6a86c0' },
+      'B-love-me-red':  { cx: [765], w: 350, y: 1700, size: 32, ink: '#fbeede', ink2: '#f2cfc0' },
+      'C-valentine':    { cx: [300, 900], y: 1528, size: 36, ink: '#a8323a', ink2: '#b85656' },
+    },
+  },
+};
+const flowCaption = () => (state.flow && FLOW_CAPTION[state.flowId]) || null;
+function drawFlowCaption(ctx, m) {
+  const fc = flowCaption(), p = fc && m && fc.frames[m.frameId];
+  if (!p) return;
+  const lines = [[fc.name, '700', p.size, '"Be Vietnam Pro", Arial, sans-serif', p.ink, 0],
+    [fc.motto, '700', Math.round(p.size * 0.95), '"Dancing Script", cursive', p.ink2 || p.ink, Math.round(p.size * 1.15)]];
+  ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  for (const cx of p.cx) for (const [s, w, px, ff, col, dy] of lines) {
+    let size = px; ctx.font = w + ' ' + size + 'px ' + ff;
+    const maxW = p.w || (m.canvas.w / p.cx.length) * 0.8;
+    while (size > px * 0.6 && ctx.measureText(s).width > maxW) { size -= 2; ctx.font = w + ' ' + size + 'px ' + ff; }
+    ctx.fillStyle = col; ctx.fillText(s, cx, p.y + dy);
+  }
+  ctx.restore();
+}
+// Luồng đang chạy không in logo YoungBooth + QR lên ảnh (hiện: Students). QR ở màn In để khách tải ảnh vẫn giữ.
+const hideBrand = () => !!(state.flow && state.flow.hideBrand);
 function effectiveMode(m = state.mode) { return m ? applyFrame(m, currentFrame(m)) : m; }
 
 /* ================= LUỒNG SỰ KIỆN (SPEC-LUONG-SU-KIEN.md) =================
@@ -1359,12 +1569,13 @@ function inSchedule(ev, now = Date.now()) {
   const a = sc.startAt ? Date.parse(sc.startAt) : NaN, b = sc.endAt ? Date.parse(sc.endAt) : NaN;
   return !(a === a && now < a) && !(b === b && now > b);
 }
-// Sự kiện đang chạy (đã kiểm tra hợp lệ) hoặc null = luồng thường. Dữ liệu thiếu/hỏng → luồng thường.
+// Hồ sơ sự kiện của luồng Sự kiện (đã kiểm tra hợp lệ) hoặc null. KHÔNG xét lịch chạy (schedule): admin chọn luồng
+// Sự kiện thì booth giữ nguyên luồng đó, không tự đổi theo giờ. Chỉ hồ sơ thiếu/hỏng → null.
 function activeEvent(settings = state.settings) {
   const em = settings && settings.eventMode;
-  if (!em || !em.enabled) return null;
+  if (!em || !(em.enabled || flowCfg(settings).def === 'event')) return null;
   let ev = (settings.events || []).find((e) => e && e.id === em.activeEventId);
-  if (!ev || !inSchedule(ev)) return null;
+  if (!ev) return null;
   ev = foldMergedModes(ev);
   const modes = (ev.modes || []).map((id) => CFG.modes.find((m) => m.id === id))
     .filter((m) => m && (m.kind === 'photo' || ev.allowAnimated !== false));
@@ -1377,7 +1588,6 @@ function eventProblem(settings = state.settings) {
   if (!em || !em.enabled) return '';
   const ev = (settings.events || []).find((e) => e && e.id === em.activeEventId);
   if (!ev) return 'Đã bật luồng sự kiện nhưng chưa chọn sự kiện hợp lệ → đang chạy luồng thường.';
-  if (!inSchedule(ev)) return 'Sự kiện "' + ev.name + '" đang ngoài lịch chạy → đang chạy luồng thường.';
   if (!activeEvent(settings)) return 'Sự kiện "' + ev.name + '" chưa có kiểu chụp hợp lệ → đang chạy luồng thường.';
   return '';
 }
@@ -1399,7 +1609,8 @@ function eventMode(m) {
 function flowModes() {
   const ev = state.flow;
   if (!ev) return CFG.modes.filter((m) => !m.mergeInto);   // kiểu đã gộp (Chia Đôi) không hiện thẻ riêng
-  const list = ev._modes.map(eventMode);
+  const names = (FLOW_COPY[state.flowId] || {}).modeNames || {};
+  const list = ev._modes.map(eventMode).map((m) => (names[m.id] ? Object.assign({}, m, { name: names[m.id] }) : m));
   if (ev.allowAnimated !== false) CFG.modes.forEach((m) => { if (m.kind !== 'photo' && !list.some((x) => x.id === m.id)) list.push(m); });
   return list;
 }
@@ -1423,29 +1634,58 @@ const FLOW_DEFS = [
   { id: 'normal', name: 'Normal', label: 'Thường ngày', desc: 'Chụp vui cùng bạn bè, gia đình', icon: 'i-cam' },
   { id: 'birthday', name: 'Birthday', label: 'Sinh nhật', desc: 'Khung riêng cho tiệc sinh nhật', icon: 'i-cake' },
   { id: 'event', name: 'Event', label: 'Sự kiện', desc: 'Khung riêng của sự kiện', icon: 'i-star' },
-  { id: 'wedding', name: 'Wedding', label: 'Đám cưới', desc: 'Khung riêng cho tiệc cưới', icon: 'i-rings' },
+  { id: 'wedding', name: 'Wedding', label: 'Wedding', desc: 'Khung riêng cho tiệc cưới', icon: 'i-rings' },
+  { id: 'students', name: 'Students', label: 'Students', desc: 'Khung riêng cho học sinh, sinh viên', icon: 'i-grad' },
+  { id: 'photoid', name: 'PhotoID', label: 'Ảnh thẻ', desc: 'Chụp ảnh thẻ Nam / Nữ, nền trắng hoặc xanh', icon: 'i-idcard' },
 ];
-CFG.flowFrames = { birthday: [], wedding: [] };
+/* ---- Luồng PhotoID (ảnh thẻ, chủ app 01/12/2026) ----
+   Khách: Bắt đầu → chọn kiểu Nam / Nữ → chọn nền Trắng / Xanh. Admin bật/tắt từng kiểu + từng nền trong
+   ⚙️ Cài đặt → Luồng chụp (booth-settings.json → flows.photoid { genders { male, female }, backgrounds { white, blue } }).
+   Sau đó: chụp 3 tấm trong viền 2:3 (có oval đặt mặt) → chọn 1 (xem trước đã thay nền) → tách nền trên ảnh gốc
+   (renderer/photo-id.js, MediaPipe chạy trên máy) → in 4 ảnh 4 × 6 cm đúng kích thước thật trên tờ 4 × 6 inch dọc. */
+const PHOTO_ID = {
+  genders: [{ id: 'male', name: 'Nam' }, { id: 'female', name: 'Nữ' }],
+  backgrounds: [{ id: 'white', name: 'Nền trắng', color: '#FFFFFF' }, { id: 'blue', name: 'Nền xanh', color: '#3B7DD8' }],
+};
+// Cấu hình đang lưu: kiểu / nền nào khách được chọn. Chưa lưu hoặc tắt hết một nhóm → mở tất cả của nhóm đó.
+function photoIdCfg(settings = state.settings) {
+  const c = (((settings && settings.flows) || {}).photoid) || {};
+  const pick = (list, src) => {
+    const on = list.filter((x) => !src || src[x.id] !== false);
+    return on.length ? on : list.slice();
+  };
+  return { genders: pick(PHOTO_ID.genders, c.genders), backgrounds: pick(PHOTO_ID.backgrounds, c.backgrounds) };
+}
+CFG.flowFrames = { birthday: [], wedding: [], students: [] };
 // Máy chưa từng lưu flows → suy từ eventMode cũ (đang bật sự kiện = chỉ chạy sự kiện, giữ đúng hành vi trước đây).
+// Mỗi lúc chỉ chạy 1 luồng = flows.default (admin chọn trong Cài đặt → Luồng chụp). Luồng này CỐ ĐỊNH cho tới khi
+// admin chọn luồng khác — không tự về Normal (không theo công tắc cũ, không theo lịch sự kiện).
 function flowCfg(settings = state.settings) {
   const s = settings || {}, em = s.eventMode || {}, f = s.flows;
-  const on = f && f.enabled
-    ? { normal: f.enabled.normal !== false, birthday: !!f.enabled.birthday, wedding: !!f.enabled.wedding }
-    : { normal: !em.enabled, birthday: false, wedding: false };
-  on.event = !!em.enabled;
-  let def = (f && f.default) || (em.enabled ? 'event' : 'normal');
-  if (!on[def]) def = 'normal';
-  on[def] = true;   // luồng mặc định luôn bật
+  let def = f && f.default;
+  if (!FLOW_DEFS.some((d) => d.id === def)) def = em.enabled ? 'event' : 'normal';
+  const on = {};
+  FLOW_DEFS.forEach((d) => { on[d.id] = d.id === def; });
   return { def, on, activeEventId: em.activeEventId || '' };
 }
-// Luồng khách thấy, luồng mặc định đứng đầu. Sự kiện chỉ tính khi hồ sơ hợp lệ; không còn luồng nào → Normal.
+// Luồng khách thấy: đúng 1 luồng admin chọn. Ngoại lệ duy nhất: luồng Sự kiện mà hồ sơ sự kiện bị xoá / chưa có
+// kiểu chụp → không chạy được, tạm dùng Normal (Cài đặt hiện cảnh báo đỏ).
 function enabledFlows(settings = state.settings) {
   const c = flowCfg(settings);
-  const ok = (id) => !!c.on[id] && (id !== 'event' || !!activeEvent(settings));
-  let ids = FLOW_DEFS.map((d) => d.id).filter(ok);
-  if (!ids.length) ids = ['normal'];
-  const def = ids.includes(c.def) ? c.def : (ids.includes('normal') ? 'normal' : ids[0]);
-  return [def].concat(ids.filter((id) => id !== def)).map((id) => FLOW_DEFS.find((d) => d.id === id));
+  const def = c.def === 'event' && !activeEvent(settings) ? 'normal' : c.def;
+  return [FLOW_DEFS.find((d) => d.id === def)];
+}
+const FLOWS_WITH_NORMAL_FRAMES = ['students', 'wedding'];   // luồng có thêm toàn bộ khung Normal sau khung riêng (Wedding: chủ app 25/11/2026 — TrueLove chỉ có 1 khung cưới)
+// Khung Normal xếp ĐẦU nhóm "Khung YoungBooth" (ngay sau khung riêng của trường) theo từng luồng — chủ app 15/11/2026.
+const FLOW_NORMAL_FIRST = {};
+// Kiểu chụp của luồng chỉ hiện ĐÚNG các khung Normal này (cùng khung riêng của trường). Khung vẫn còn ở luồng Normal.
+// Students · Dịu Dàng: [] = không khung Normal nào — "Âm Nhạc" và "Tem Thư" đã có bản riêng có tên trường (frames.json của luồng).
+const FLOW_NORMAL_ONLY = { students: { F: [] } };
+// Nhãn nhóm ở danh sách chọn khung (chỉ luồng có cả khung riêng + khung Normal): khung riêng = f.group (frames.json),
+// khung Normal = "Khung YoungBooth". Luồng khác → null (không chia nhóm).
+function frameGroupLabel(f) {
+  if (!state.flow || !FLOWS_WITH_NORMAL_FRAMES.includes(state.flowId) || !f) return null;
+  return f.flow === state.flowId ? (f.group || (state.flowId === 'wedding' ? 'Khung cưới' : 'Khung riêng')) : 'Khung YoungBooth';
 }
 const flowFramesOf = (id, modeId) => ((CFG.flowFrames || {})[id] || []).filter((f) => !modeId || f.mode === modeId);
 // Sinh nhật / Đám cưới: dựng "hồ sơ" từ khung riêng của luồng — cùng khuôn với hồ sơ sự kiện để dùng chung cách chọn khung,
@@ -1455,20 +1695,74 @@ function makeFlowObj(id, settings = state.settings) {
   if (id === 'normal') return null;
   if (id === 'event') return activeEvent(settings);
   const def = FLOW_DEFS.find((d) => d.id === id);
-  const photo = CFG.modes.filter((m) => m.kind === 'photo' && !m.mergeInto);
-  const withFrames = photo.filter((m) => flowFramesOf(id, m.id).length);
-  const frames = {};
-  photo.forEach((m) => { frames[m.id] = flowFramesOf(id, m.id).map((f) => f.id); });
   const pay = (settings && settings.payment) || {};
+  if (id === 'photoid') {   // không dùng kiểu chụp / khung thường — màn chọn kiểu vẽ riêng (buildPhotoIdGrid)
+    return { id, kind: 'flow', name: def.label, _modes: [], frames: {}, defaultFrame: {}, photoId: photoIdCfg(settings), hideBrand: true,
+      texts: {}, payment: { enabled: !!pay.enabled }, allowAnimated: false, print: {}, gallery: { public: true },
+      theme: { style: 'youngbooth' }, home: { title: def.label }, title: '', date: '' };
+  }
+  const photo = CFG.modes.filter((m) => m.kind === 'photo' && !m.mergeInto);
+  // Students (chủ app 14/11/2026): chọn khung GIỐNG luồng Normal — đủ 4 kiểu, mỗi kiểu = khung riêng của luồng (đứng đầu)
+  // + mọi khung của Normal. Sinh nhật / Đám cưới giữ cách cũ: chỉ kiểu có khung riêng, chỉ khung riêng.
+  const withNormal = FLOWS_WITH_NORMAL_FRAMES.includes(id);
+  const withFrames = withNormal ? photo : photo.filter((m) => flowFramesOf(id, m.id).length);
+  const frames = {};
+  photo.forEach((m) => {
+    // khung riêng xếp theo nhóm (vd mọi khung "THPT Quỳnh Lưu 4" liền nhau, nhóm xuất hiện trước đứng trước) — luôn trên khung Normal
+    const ownList = flowFramesOf(id, m.id), order = [];
+    ownList.forEach((f) => { const g = f.group || ''; if (!order.includes(g)) order.push(g); });
+    const own = ownList.slice().sort((a, b) => order.indexOf(a.group || '') - order.indexOf(b.group || '')).map((f) => f.id);
+    let normal = withNormal ? ownAndMergedFrames(m).filter((f, i) => i === 0 || !isFrameHidden(f)).map((f) => f.id) : [];
+    const first = (FLOW_NORMAL_FIRST[id] || []).filter((x) => normal.includes(x));   // khung Normal đẩy lên đầu nhóm YoungBooth
+    normal = first.concat(normal.filter((x) => !first.includes(x)));
+    const only = (FLOW_NORMAL_ONLY[id] || {})[m.id];   // kiểu chụp chỉ giữ vài khung Normal (bỏ các khung còn lại khỏi luồng này)
+    if (only) normal = normal.filter((x) => only.includes(x));
+    // khung riêng khai "replaces": id khung Normal → bản Normal đó ẩn ở luồng này (vd Wedding: Sao Xanh có tên cô dâu chú rể)
+    const replaced = new Set(ownList.map((f) => f.replaces).filter(Boolean));
+    normal = normal.filter((x) => !replaced.has(x));
+    frames[m.id] = [...new Set(own.concat(normal))];
+  });
   return { id, kind: 'flow', name: def.label, _modes: withFrames.length ? withFrames : photo, frames, defaultFrame: {},
-    texts: {}, payment: { enabled: !!pay.enabled }, allowAnimated: false, print: {}, gallery: { public: true },
-    theme: { style: 'youngbooth' }, home: { title: def.label } };
+    hideBrand: id === 'students',   // Students: bản in KHÔNG có logo YoungBooth + QR (chủ app 14/11/2026) — khung của trường
+    cornerBrand: id === 'wedding',  // Wedding: KHÔNG QR, chỉ 1 chữ thương hiệu nhỏ ở góc phải dưới tờ in (chủ app 28/11/2026)
+    texts: id === 'wedding' ? weddingTexts(flowTitleName(id, settings)) : {}, payment: { enabled: !!pay.enabled }, allowAnimated: false, print: {}, gallery: { public: true },
+    theme: { style: 'youngbooth' }, home: { title: def.label }, title: flowTitleName(id, settings), date: flowDate(id, settings) };
+}
+// Chữ chung của MỌI khung luồng Wedding (chủ app 28/11/2026): admin nhập 1 lần "Tên cô dâu & chú rể" + ngày cưới
+// trong Cài đặt → Luồng chụp → mọi khung đổi theo. Ô chữ của khung theo id:
+//   names = "Lan & Nam" · name1 / name2 = 2 tên (tách ở "&") · conn = "&" · mono1 / mono2 = chữ cái đầu của TÊN GỌI
+//   (từ cuối: Hoàng Long → L) · date = ngày cưới theo kiểu của khung (texts[].dateFmt, mặc định "dd.mm.yyyy").
+function weddingTexts(title) {
+  const parts = String(title || '').normalize('NFC').split(/\s*&\s*/).map((s) => s.trim()).filter(Boolean);
+  const a = parts[0] || 'Cô Dâu', b = parts.slice(1).join(' & ') || (parts[0] ? '' : 'Chú Rể');
+  const ini = (s) => { const w = s.split(/\s+/).filter(Boolean).pop() || ''; return w ? w[0].toLocaleUpperCase('vi') : ''; };
+  return { names: b ? a + ' & ' + b : a, name1: a, name2: b, conn: b ? '&' : '', mono1: ini(a), monoConn: b ? '&' : '', mono2: b ? ini(b) : '' };
+}
+// 'YYYY-MM-DD' (trống = hôm nay) → theo mẫu dd / mm / yyyy, vd "dd.mm.yyyy" · "dd/mm/yyyy" · "dd . mm . yyyy".
+function formatFlowDate(iso, fmt) {
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? iso.split('-') : null;
+  const now = new Date(), p = (n) => String(n).padStart(2, '0');
+  const [y, m, dd] = d || [String(now.getFullYear()), p(now.getMonth() + 1), p(now.getDate())];
+  // MONTH = tên tháng tiếng Anh viết HOA (OCTOBER) · Month = viết thường (October) — thay sau cùng.
+  const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][+m - 1] || '';
+  return String(fmt || 'dd.mm.yyyy').replace('dd', dd).replace('mm', m).replace('yyyy', y)
+    .replace('MONTH', MON.toUpperCase()).replace('Month', MON);
+}
+// Ngày admin nhập cho luồng (hiện ở màn chờ Wedding) — 'YYYY-MM-DD' hoặc ''.
+function flowDate(id, settings = state.settings) {
+  const v = ((((settings && settings.flows) || {}).dates || {})[id] || '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+}
+// Tên admin nhập cho luồng (Sinh nhật: tên bé · Đám cưới: tên cô dâu & chú rể). Bản cũ lưu flows.birthdayName.
+function flowTitleName(id, settings = state.settings) {
+  const f = (settings && settings.flows) || {};
+  return ((f.names || {})[id] || (id === 'birthday' ? f.birthdayName : '') || '').trim();
 }
 // Mã sự kiện gửi cho main (thư mục lưu ảnh, thanh toán, gallery riêng) — chỉ hồ sơ sự kiện thật.
 const eventIdOf = () => (state.flow && state.flow.kind !== 'flow' ? state.flow.id : undefined);
 async function loadFlowFrames() {
   if (!window.booth.flowFrames) return;
-  try { const r = await window.booth.flowFrames(); if (r && typeof r === 'object') CFG.flowFrames = Object.assign({ birthday: [], wedding: [] }, r); } catch (_e) {}
+  try { const r = await window.booth.flowFrames(); if (r && typeof r === 'object') CFG.flowFrames = Object.assign({ birthday: [], wedding: [], students: [] }, r); } catch (_e) {}
 }
 
 let _flowKey = null, _thumbChain = Promise.resolve();
@@ -1494,9 +1788,12 @@ function applyFlow(force) {
 function setFlow(obj, id) {
   state.flow = obj; state.flowId = id;
   applyEventTheme(obj);
+  document.body.classList.toggle('flow-wedding', id === 'wedding');
+  document.body.classList.toggle('flow-photoid', id === 'photoid');   // ô ảnh chụp / chọn ảnh dọc 2:3   // màn chờ Wedding giao diện đỏ đô nhạt riêng
   const cached = state.thumbCache[id];
   state.modeThumbs = cached ? cached.thumbs : {}; state.flowFan = cached ? cached.fan : null;
   renderHomeFan();
+  renderWeddingHome();
   renderHomeChips();
   buildModeGrid();
   resetConsent();
@@ -1514,38 +1811,14 @@ function maybeApplyFlow() {
   const atHome = screens.home && screens.home.classList.contains('active');
   if (atHome && !state.busy) applyFlow(); else state.flowPending = true;
 }
-const multiFlow = () => (state.flowList || []).length >= 2;
-const eventName = () => { const ev = activeEvent(); return ev ? ev.name : ''; };
-// Màn "Hôm nay bạn chụp cho dịp gì?": thẻ các luồng đang bật, luồng mặc định đứng đầu + viền nổi bật.
-function openOccasion() {
-  if (state.flowId !== 'normal' || state.flow) setFlow(null, 'normal');
-  const grid = $('#occ-grid'), list = state.flowList || [];
-  grid.style.setProperty('--n', Math.min(4, list.length));
-  grid.innerHTML = '';
-  list.forEach((d, i) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'occ-card' + (i === 0 ? ' def' : '');
-    const n = d.id === 'normal' ? CFG.modes.filter((m) => m.kind === 'photo' && !m.mergeInto).length : 0;
-    b.innerHTML = `<span class="ill occ-${d.id}"><svg><use href="#${d.icon}"/></svg></span>` +
-      `<span class="row"><span class="nm">${esc(d.label)}</span>${n ? `<span class="badge">${n} kiểu chụp</span>` : ''}</span>` +
-      `<span class="d">${esc(d.id === 'event' ? (eventName() || d.desc) : d.desc)}</span>`;
-    b.addEventListener('click', () => pickOccasion(d.id));
-    grid.appendChild(b);
-  });
-  show('occasion');
-}
-function pickOccasion(id) {
-  setFlow(makeFlowObj(id), id);
-  enterFlow();
-}
-// Nút bắt đầu: nhiều luồng → chọn dịp; 1 luồng → chọn kiểu chụp (luồng chỉ có 1 kiểu → vào chụp luôn).
+// Nút bắt đầu: vào thẳng màn chọn kiểu của luồng admin đang chạy (luồng chỉ có 1 kiểu → vào chụp luôn).
+// Không còn màn "Chọn dịp" — màn chờ đã là của luồng đang chạy.
 function startFlow() {
   buildSourceBar();
-  if (multiFlow()) { openOccasion(); return; }
   enterFlow();
 }
 function enterFlow() {
+  if (state.flowId === 'photoid') { enterPhotoId(); return; }
   const list = flowModes();
   if (state.flow && list.length === 1) { chooseMode(list[0]); return; }
   buildModeGrid(); show('mode');
@@ -1569,8 +1842,10 @@ function applyEventTheme(ev) {
   const title = document.querySelector('#screen-mode .screen-title');
   if (title) {
     if (!title.dataset.orig) title.dataset.orig = title.innerHTML;
+    const copy = state.flow && FLOW_COPY[state.flowId];
     title.innerHTML = ev ? esc(ev.name) + '<span>Chọn kiểu chụp</span>'
-      : (state.flow ? title.dataset.orig.replace(/<span>[\s\S]*<\/span>/, '<span>' + esc(state.flow.name) + '</span>') : title.dataset.orig);
+      : copy && copy.mode ? esc(copy.mode(state.flow.kind === 'flow' ? state.flow.title : state.flow.name)) + '<span>Chạm vào một khung</span>'
+      : title.dataset.orig;
   }
 }
 // Màn chờ sự kiện: logo, tiêu đề, lời chào, nút lớn, dải xem trước khung của sự kiện.
@@ -1648,17 +1923,19 @@ function openDecor() {
   tabs.querySelector('[data-tab="frame"]').hidden = !showFrames;
   tabs.classList.toggle('n2', !showFrames);
   if (!state.decorTab || (state.decorTab === 'frame' && !showFrames)) state.decorTab = showFrames ? 'frame' : 'filter';
-  $('#decor-stage').classList.toggle('portrait', isPortrait(effectiveMode()));
+  try { $('#decor-stage').classList.toggle('portrait', isPortrait(effectiveMode())); } catch (e) { console.error('[trang trí] khung dọc/ngang', e); }
   show('decor');
-  renderDecorTabs();
-  renderDecorFilters();
-  renderStickerPicker();
-  renderStickers();
-  updatePrintBtn();
-  renderCopies();
-  state.zoomSlot = -1; showRing(null); renderZoomUI();
-  renderDecorPreview();
-  renderDecorFrames();
+  // Mỗi phần chạy riêng: 1 phần lỗi không làm trống cả màn (bản in lớn + danh sách khung luôn được dựng).
+  const step = (name, fn) => { try { fn(); } catch (e) { console.error('[trang trí] ' + name + ': ' + (e && (e.stack || e.message))); } };
+  step('tab', renderDecorTabs);
+  step('bộ lọc', renderDecorFilters);
+  step('sticker', renderStickerPicker);
+  step('sticker đã dán', renderStickers);
+  step('nút in', updatePrintBtn);
+  step('số bản', renderCopies);
+  step('phóng', () => { state.zoomSlot = -1; showRing(null); renderZoomUI(); });
+  step('bản in', () => { renderDecorPreview().catch((e) => console.error('[trang trí] bản in: ' + (e && (e.stack || e.message)))); });
+  step('khung', () => { renderDecorFrames().catch((e) => console.error('[trang trí] khung: ' + (e && (e.stack || e.message)))); });
 }
 function renderDecorTabs() {
   $('#decor-tabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === state.decorTab ? 'true' : 'false'));
@@ -1696,7 +1973,15 @@ async function renderDecorFrames() {
   const run = ++_decorRun.tiles;
   const list = modeFrames(m), cur = currentFrame(m);
   box.innerHTML = '';
+  let lastGroup = null;
   const tiles = list.map((f) => {
+    const g = frameGroupLabel(f);
+    if (g && g !== lastGroup) {   // tiêu đề nhóm (luồng Students: khung của trường ở trên, khung YoungBooth ở dưới)
+      const h = document.createElement('div');
+      h.className = 'frame-group'; h.textContent = g;
+      box.appendChild(h);
+    }
+    lastGroup = g;
     const em = applyFrame(m, f);
     const b = document.createElement('button');
     b.type = 'button';
@@ -1789,7 +2074,21 @@ function renderDecorFilters() {
 
 // ---- Sticker: bấm để dán · chạm để chọn · kéo để đổi chỗ · núm góc để đổi cỡ ----
 // state.stickers = [{ src, x, y, w, rot }] — x, y = tâm theo tỉ lệ tờ in (0–1); w = bề rộng theo tỉ lệ bề rộng tờ.
-function stickerImages() { return ((CFG.stickers && CFG.stickers.images) || []).slice(); }   // màn khách không dùng emoji (R4)
+// Chủ app 29/11/2026: MỌI luồng chụp (Normal · Students · Wedding · Sinh nhật · Sự kiện) có CÙNG bộ sticker
+// (toàn bộ CFG.stickers.images). Chỉ khác thứ tự: luồng Wedding đưa bộ cô dâu – chú rể lên đầu, luồng khác xếp bộ đó
+// sau Love · Mimi & Neko · Journal (trước bộ Đáng yêu cũ).
+const WEDDING_STICKERS = 'stickers/wedding/';
+const AFTER_WEDDING_SET = 'stickers/journal/';   // luồng khác: bộ Wedding chen ngay sau bộ Journal
+function stickerImages() {   // màn khách không dùng emoji (R4)
+  const all = ((CFG.stickers && CFG.stickers.images) || []).slice();
+  if (state.flowId === 'wedding') return all;
+  const wd = all.filter((s) => s.startsWith(WEDDING_STICKERS));
+  const rest = all.filter((s) => !s.startsWith(WEDDING_STICKERS));
+  let at = -1;
+  rest.forEach((s, i) => { if (s.startsWith(AFTER_WEDDING_SET)) at = i; });
+  rest.splice(at + 1, 0, ...wd);
+  return rest;
+}
 function renderStickerPicker() {
   const box = $('#decor-stickers');
   box.innerHTML = '';
@@ -1917,7 +2216,11 @@ function slotAt(clientX, clientY) {
     pct: { l: s.x / em.canvas.w * 100, t: s.y / em.canvas.h * 100, w: s.w / em.canvas.w * 100, h: s.h / em.canvas.h * 100 } };
 }
 function showRing(hit) {
-  const ring = $('#slot-ring');
+  let ring = $('#slot-ring');
+  if (!ring) {   // phòng hờ: lớp bị dọn mất khung viền → tạo lại
+    ring = document.createElement('div'); ring.className = 'slot-ring'; ring.id = 'slot-ring'; ring.hidden = true;
+    $('#decor-layer').prepend(ring);
+  }
   ring.hidden = !hit;
   if (!hit) return;
   Object.assign(ring.style, { left: hit.pct.l + '%', top: hit.pct.t + '%', width: hit.pct.w + '%', height: hit.pct.h + '%' });
@@ -2033,6 +2336,31 @@ async function drawStickers(ctx, W, H) {
     } catch (_e) {}
   }
 }
+// Bản in dựng ĐÚNG số điểm ảnh của trang máy in (vd DNP DS-RX1 6×4: 615×413 /100 inch @300dpi = 1845×1239, có phần tràn lề).
+// Trước đây app gửi 1800×1200 và Windows phóng lên ~3% bằng nội suy → ảnh in mất ~1/3 độ nét (đo 14/11/2026).
+// Nay: ảnh gốc máy ảnh → thu thẳng về cỡ điểm ảnh máy in → làm nét → Windows vẽ 1:1, không nội suy lần nào nữa.
+// pageW/pageH = điểm ảnh trang theo chiều driver. Trả null nếu không cần (đã khớp) hoặc khung không phải dạng ô ảnh.
+async function composeForPrinter(pageW, pageH, dpi = 300) {
+  const em = effectiveMode();
+  if (!em || !(em.slots && em.canvas) || state.mode.kind !== 'photo') return null;
+  if (em.idPhoto) {   // ảnh thẻ: dựng lại bố cục theo đúng cỡ trang + dpi máy in (không phóng) → ảnh in đúng 40 × 60 mm
+    const TW = Math.min(pageW, pageH), TH = Math.max(pageW, pageH);
+    const canvas = await composeTemplate(Object.assign({}, em, YBPhotoId.layout(TW, TH, dpi)), { print: true });
+    dropHiResCache();
+    return canvas.toDataURL('image/png');
+  }
+  const CW = em.canvas.w, CH = em.canvas.h;
+  const sameDir = (CW > CH) === (pageW > pageH);
+  const TW = sameDir ? pageW : pageH, TH = sameDir ? pageH : pageW;   // cỡ trang theo chiều thiết kế (Windows tự xoay 90°)
+  const k = Math.max(TW / CW, TH / CH);                                // phủ kín trang như bước in GDI
+  if (!(k > 0.5 && k < 3) || Math.abs(k - 1) < 0.002) return null;
+  const canvas = await composeTemplate(em, { scale: k, print: true });
+  dropHiResCache();
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(1, 0, 0, 1, 0, 0);   // sticker tính theo điểm ảnh thật của tờ
+  await drawStickers(ctx, canvas.width, canvas.height);
+  return canvas.toDataURL('image/png');
+}
 // Bản in thật (300 dpi) = khung + ảnh + bộ lọc + sticker.
 async function composeFinal() {
   if (state.mode.kind !== 'photo') return composeOutput();
@@ -2055,8 +2383,10 @@ $('#btn-print').addEventListener('click', async () => {
     openPrintScreen();
   } catch (e) {
     if (run !== state.runId) return;
+    console.error('[in] ghép ảnh: ' + (e && (e.stack || e.message)));
     alert('Lỗi khi ghép ảnh: ' + e.message);
-    show('decor');
+    // quay lại Trang trí: màn đang trống (vd đã xoá lượt) → dựng lại đầy đủ thay vì chỉ chuyển màn
+    if (state.mode && !$('#decor-frames').children.length) openDecor(); else show('decor');
   }
 });
 
@@ -2145,7 +2475,8 @@ async function composePhoto() {
     try { const img = await loadImage(m.overlay); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); }
     catch (e) { console.warn(e.message); }
   }
-  await drawGalleryQR(ctx, canvas, m); // QR tĩnh góc ảnh → gallery
+  if (!cornerBrand()) await drawGalleryQR(ctx, canvas, m); // QR tĩnh góc ảnh → gallery (Wedding: không QR)
+  drawCornerBrand(ctx, m, canvas.width, canvas.height);
   return canvas;
 }
 
@@ -2159,6 +2490,9 @@ async function composeTemplate(m, opts = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(CW * k)); canvas.height = Math.max(1, Math.round(CH * k));
   const ctx = canvas.getContext('2d');
+  // opts.print = bản in dựng ĐÚNG cỡ điểm ảnh trang máy in (k ≠ 1, xem composeForPrinter): ảnh vẫn dựng từ ảnh gốc + làm nét.
+  canvas.__print = !!opts.print;
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';   // khung PNG / logo / sticker khi phóng theo cỡ trang
   if (k !== 1) ctx.scale(canvas.width / CW, canvas.height / CH);
   const logical = { width: CW, height: CH };
   await ensureFaces(frames);   // mặt nạ mịn da
@@ -2172,17 +2506,19 @@ async function composeTemplate(m, opts = {}) {
   m.slots.forEach((s, i) => {
     const fr = frames.length ? frames[i % frames.length] : null;
     const zoom = opts.zoom === false ? null : (state.zoom || {})[i % frames.length];
-    if (fr) drawCover(ctx, frameFor(fr, k === 1), s.x, s.y, s.w, s.h, null, s.radius || 0, zoom);   // k = 1: bản in → dựng trên ảnh gốc
+    if (fr) drawCover(ctx, frameFor(fr, k === 1 || !!opts.print), s.x, s.y, s.w, s.h, null, s.radius || 0, zoom);   // bản in → dựng trên ảnh gốc
     else if (opts.placeholder) { ctx.save(); ctx.fillStyle = '#E8DDF0'; ctx.fillRect(s.x, s.y, s.w, s.h); ctx.restore(); }
   });
+  if (m.idPhoto) { YBPhotoId.drawMarks(ctx, m, photoIdCaption(m)); return canvas; }   // ảnh thẻ: dấu cắt + 1 dòng chữ, không logo / QR
 
   if (m.overlay) {
     try { const img = await loadImage(m.overlay); ctx.drawImage(img, 0, 0, CW, CH); }
     catch (e) { console.warn(e.message); }
   }
-  if (m.std) { await drawStdBand(ctx, m); return canvas; }   // bản in chuẩn: logo · chữ · QR ở dải dưới
+  if (m.std) { await drawStdBand(ctx, m); drawCornerBrand(ctx, m, CW, CH); return canvas; }   // bản in chuẩn: logo · chữ · QR ở dải dưới
+  const noBrand = hideBrand() || cornerBrand();   // Wedding: bỏ logo + QR của khung, thay bằng chữ thương hiệu ở góc
   // Logo (ảnh màu) ở góc, nếu khung có khai báo.
-  if (m.logo && m.logo.src) {
+  if (m.logo && m.logo.src && !noBrand) {
     try {
       const img = await loadImage(m.logo.src);
       const h = m.logo.h || 110;
@@ -2196,9 +2532,39 @@ async function composeTemplate(m, opts = {}) {
     } catch (e) { console.warn('logo:', e.message); }
   }
   drawFrameTexts(ctx, m); // chữ sửa được (tên/ngày/lời mời...) vẽ lên trên khung
-  await drawGalleryQR(ctx, logical, m); // QR tĩnh góc ảnh → gallery
-  if (m.showBrand) drawBrand(ctx, CW / 2, CH - 120, true);
+  drawFlowCaption(ctx, m); // luồng Students: tên trường + 'Thắp sáng ước mơ' vào chỗ trống của khung YoungBooth
+  if (!noBrand) await drawGalleryQR(ctx, logical, m); // QR tĩnh góc ảnh → gallery
+  if (m.showBrand && !noBrand) drawBrand(ctx, CW / 2, CH - 120, true);
+  drawCornerBrand(ctx, m, CW, CH);
   return canvas;
+}
+
+// Luồng Wedding: 1 chữ thương hiệu nhỏ ở góc phải dưới cả tờ (không lặp theo dải, không QR).
+// Khung chỉnh riêng bằng m.brand: { color, x, y, size } (x = mép PHẢI chữ, y = chân chữ, size px) · { off: true } khi hoạ tiết
+// của khung đã có sẵn chữ thương hiệu. Không khai màu → tự chọn sáng / tối theo nền ở góc.
+const cornerBrand = () => !!(state.flow && state.flow.cornerBrand);
+function drawCornerBrand(ctx, m, CW, CH) {
+  const B = m.brand || {};
+  if (!cornerBrand() || B.off) return;
+  const text = CFG.brand.footer || 'YOUNG BOOTH';
+  const size = B.size || Math.round(Math.min(CW, CH) * 0.02), mg = Math.round(Math.min(CW, CH) * 0.022);   // 24 px · lề 26 px ở tờ 1200
+  ctx.save();
+  ctx.font = `700 ${size}px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif`;
+  ctx.letterSpacing = Math.round(size * 0.14) + 'px';
+  const w = ctx.measureText(text).width, x = (B.x != null ? B.x : CW - mg) - w, y = B.y != null ? B.y : CH - mg;
+  let color = B.color;
+  if (!color) {
+    let lum = 255;
+    try {
+      const d = ctx.getImageData(Math.max(0, Math.round(x)), Math.round(y - size), Math.round(w), size).data;
+      let s = 0; for (let i = 0; i < d.length; i += 4) s += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      lum = s / (d.length / 4);
+    } catch (_e) {}
+    color = lum < 140 ? 'rgba(255,255,255,0.85)' : 'rgba(40,32,36,0.72)';
+  }
+  ctx.fillStyle = color; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  ctx.fillText(text, x, y);
+  ctx.restore();
 }
 
 // ---- Bản in chuẩn: viền dải Nhật Ký + dải dưới (logo thật trái · 2 dòng chữ giữa · QR phải) ----
@@ -2209,28 +2575,35 @@ async function drawStdBand(ctx, m) {
   const ink = m.ink || '#3b2d4f';
   (L.strips || []).forEach((s) => {
     const b = s.border;
-    ctx.save(); ctx.strokeStyle = ink; ctx.lineWidth = b;
+    ctx.save(); ctx.strokeStyle = m.stripInk || ink; ctx.lineWidth = b;   // stripInk: viền dải khác màu chữ (vd khung nền tối)
     roundRectPath(ctx, s.x + b / 2, s.y + b / 2, s.w - b, s.h - b, 10); ctx.stroke(); ctx.restore();
   });
+  const noBrand = hideBrand() || cornerBrand();   // Students: không logo, không QR · Wedding: chữ thương hiệu ở góc thay logo + QR
   let logo = null;
-  try { logo = await loadImage(P.logo); } catch (_e) { console.warn('[bản in] thiếu logo', P.logo); }
+  if (!noBrand) { try { logo = await loadImage(P.logo); } catch (_e) { console.warn('[bản in] thiếu logo', P.logo); } }
   let qr = null;
   const q = CFG.galleryQR || {};
   const url = state.qrUrl || ((q.galleryBase || '') + '#/');
-  if (q.enabled !== false && url) {
+  if (q.enabled !== false && url && !noBrand) {
     const data = await makeQRCached(url);
     if (data) { try { qr = await loadImage(data); } catch (_e) {} }
   }
-  const { title, sub } = stdBandLines(m);
+  const fc = flowCaption();   // luồng Students: dải chữ = tên trường + khẩu hiệu (không in ngày tháng)
+  const { title, sub } = fc ? { title: fc.name, sub: fc.motto } : stdBandLines(m);
+  const PB = CFG.printBand || {};
   for (const b of L.bands) {
+    // QR thu nhỏ (CFG.printBand.qrSize) neo góc phải-dưới ô gốc; logo (logoScale) neo mép trái, căn giữa theo hàng QR.
+    const t0 = b.qr.size + 2 * b.qr.pad;
+    const qs = Math.min(b.qr.size, PB.qrSize || b.qr.size), qp = Math.max(4, Math.round(b.qr.pad * qs / b.qr.size)), t = qs + 2 * qp;
+    const qx = b.qr.x + t0 - t, qy = b.qr.y + t0 - t, rowCy = qy + t / 2;
     if (logo) {
-      const h = b.logo.h, w = h * ((logo.naturalWidth / logo.naturalHeight) || P.logoAR);
-      ctx.drawImage(logo, b.logo.x, b.logo.y, w, h);
+      const h = Math.round(b.logo.h * (PB.logoScale || 1)), w = h * ((logo.naturalWidth / logo.naturalHeight) || P.logoAR);
+      ctx.drawImage(logo, b.logo.x, rowCy - h / 2, w, h);
     }
     if (qr) {
-      const t = b.qr.size + 2 * b.qr.pad;
-      ctx.save(); ctx.fillStyle = '#ffffff'; roundRectPath(ctx, b.qr.x, b.qr.y, t, t, 8); ctx.fill();
-      ctx.drawImage(qr, b.qr.x + b.qr.pad, b.qr.y + b.qr.pad, b.qr.size, b.qr.size); ctx.restore();
+      ctx.save(); ctx.fillStyle = '#ffffff'; roundRectPath(ctx, qx, qy, t, t, Math.round(8 * t / t0)); ctx.fill();
+      ctx.imageSmoothingEnabled = false;   // QR: giữ cạnh ô vuông sắc khi bản in dựng theo cỡ trang máy in (không nội suy)
+      ctx.drawImage(qr, qx + qp, qy + qp, qs, qs); ctx.restore();
     }
     drawBandText(ctx, b.text, title, sub, ink);
   }
@@ -2319,7 +2692,9 @@ async function drawGalleryQR(ctx, canvas, m) {
     ctx.save();
     rr(x, y, tileW, tileH, r); ctx.fillStyle = '#ffffff'; ctx.fill();
     ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(0,0,0,0.12)'; rr(x, y, tileW, tileH, r); ctx.stroke();
+    ctx.imageSmoothingEnabled = false;   // QR sắc cạnh (bản in dựng theo cỡ trang máy in) — save/restore trả lại sau
     ctx.drawImage(img, x + pad, y + pad, qs, qs);
+    ctx.imageSmoothingEnabled = true;
     if (q.label) {
       ctx.fillStyle = '#28283c'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.font = '800 ' + Math.round(qs * 0.125) + 'px "Segoe UI", Arial, sans-serif';
@@ -2356,6 +2731,8 @@ function frameDateToday() {
 // group = textGroup của khung (1 bộ khung = 1 nhóm, admin nhập 1 lần) hoặc id kiểu chụp.
 function frameTextValue(group, t) {
   if (state.flow) {   // luồng sự kiện: chữ của sự kiện → chữ mặc định của khung (không dùng chữ đã nhập cho luồng thường)
+    // Luồng Wedding: ngày cưới admin nhập (trống = hôm nay), in theo kiểu ngày của từng khung
+    if (state.flow.kind === 'flow' && state.flow.id === 'wedding' && t.id === 'date') return formatFlowDate(state.flow.date, t.dateFmt);
     const ev = (state.flow.texts || {})[t.id];
     const val = (ev != null && ev !== '') ? ev : (t.value || '');
     return (!val && t.id === 'date') ? frameDateToday() : val;
@@ -2377,8 +2754,10 @@ function drawFrameTexts(ctx, m) {
   if (!m.texts || !m.texts.length) return;
   const group = m.textGroup || m.id;
   for (const t of m.texts) {
-    const text = frameTextValue(group, t);
-    if (!text) continue;   // ô trống → không vẽ
+    const raw = frameTextValue(group, t);
+    if (!raw) continue;   // ô trống → không vẽ
+    let text = String(raw).normalize('NFC');   // gõ kiểu Unicode tổ hợp (dấu rời) → dựng sẵn, kẻo vẽ từng ký tự bị tách dấu
+    if (t.upper) text = text.toLocaleUpperCase('vi');   // khung in tên chữ HOA (vd "THIÊN ÂN") — admin vẫn gõ tên thường
     const ls = t.ls || 0;
     const fontAt = (px) => (t.italic ? 'italic ' : '') + (t.weight || '400') + ' ' + px + 'px ' + (t.ff || 'Arial, sans-serif');
     const lineW = (str) => [...str].reduce((a, c) => a + ctx.measureText(c).width, 0) + ls * Math.max(0, [...str].length - 1);
@@ -2636,6 +3015,18 @@ async function doPrint(copiesWanted) {
     // tự xoay ảnh nếu khác chiều, vẽ phủ kín tờ. Không qua Chromium: Chromium dựng trang cho máy DNP sai chiều
     // (in thật 13/10/2026: ảnh dọc chỉ in được ~2/3 tờ dù đã xoay hay không xoay).
     engine = 'gdi';
+    // Dựng lại bản in đúng cỡ điểm ảnh trang của máy in → Windows in 1:1, không phóng/nội suy (giữ độ nét ảnh gốc).
+    if (!doubled) {
+      try {
+        const shape = await window.booth.pageShape(printerName);
+        const dpi = shape && shape.ok && shape.dpiX > 0 && shape.dpiY > 0 ? [shape.dpiX, shape.dpiY] : null;
+        if (dpi) {
+          const pw = Math.round(shape.width * dpi[0] / 100), ph = Math.round(shape.height * dpi[1] / 100);
+          const native = await composeForPrinter(pw, ph, dpi[0]);
+          if (native) dataUrl = native;
+        }
+      } catch (e) { console.warn('[in] dựng theo cỡ máy in lỗi, in bản thường:', e && e.message); }
+    }
   } else if (!manual) {
     // AUTO + có hộp thoại in (Chromium): xoay ảnh cho CÙNG HƯỚNG với trang driver cấp.
     const shape = await window.booth.pageShape(printerName).catch(() => null);
@@ -2807,7 +3198,7 @@ function saveSettings() {
 // ⚙️ Cài đặt → Luồng chụp (spec 11.1): bật/tắt từng luồng, đặt luồng mặc định (luôn bật, khoá công tắc, đứng đầu),
 // chọn hồ sơ sự kiện cho luồng Sự kiện. Luồng đang bật mà chưa có khung → cảnh báo (vẫn cho bật). Lưu → áp từ lượt sau.
 let FS = null;   // bản đang sửa: { def, on, evId }
-const FLOW_TILE = { normal: 'occ-normal', birthday: 'occ-birthday', event: 'occ-event', wedding: 'occ-wedding' };
+const FLOW_TILE = { normal: 'occ-normal', birthday: 'occ-birthday', event: 'occ-event', wedding: 'occ-wedding', students: 'occ-students', photoid: 'occ-photoid' };
 // Số khung riêng của luồng (Normal: khung đang hiện cho khách; Sự kiện: khung của hồ sơ đang chọn).
 function flowFrameCount(id) {
   if (id === 'normal') {
@@ -2818,9 +3209,14 @@ function flowFrameCount(id) {
     const ev = ((state.settings && state.settings.events) || []).find((e) => e.id === FS.evId);
     return ev ? Object.values(ev.frames || {}).reduce((n, l) => n + (Array.isArray(l) ? l.length : 0), 0) : 0;
   }
+  if (id === 'photoid') return 1;   // không dùng khung — không báo "chưa có khung"
   return flowFramesOf(id).length;
 }
 function flowFrameText(id, n) {
+  if (id === 'photoid') {
+    const c = FS.photoid || photoIdCfg();
+    return c.genders.map((g) => g.name).join(' · ') + ' — ' + c.backgrounds.map((b) => b.name.toLowerCase()).join(' / ');
+  }
   if (id === 'event' && !FS.evId) return 'Chưa chọn hồ sơ sự kiện (ô bên dưới)';
   if (n > 0) return n + ' khung riêng';
   return id === 'event' ? 'Hồ sơ sự kiện chưa có khung' : 'Chưa có khung riêng — thêm vào C:\\YoungBooth-Frames\\flows\\' + id + '\\frames.json';
@@ -2829,7 +3225,12 @@ async function buildFlowFields() {
   try { state.settings = await window.booth.getSettings(); } catch (_e) {}
   await loadFlowFrames();
   const c = flowCfg();
-  FS = { def: c.def, on: Object.assign({}, c.on), evId: c.activeEventId };
+  // Mỗi lúc chỉ chạy 1 luồng: luồng đang chọn = luồng mặc định. names = tên admin nhập cho từng luồng.
+  FS = { def: c.def, evId: c.activeEventId, names: { birthday: flowTitleName('birthday'), wedding: flowTitleName('wedding'), students: flowTitleName('students') }, dates: { wedding: flowDate('wedding') }, photoid: photoIdCfg() };
+  const dtIn = $('#set-flow-date');
+  if (dtIn) dtIn.oninput = () => { FS.dates.wedding = dtIn.value; };
+  const nm = $('#set-flow-name');
+  if (nm) nm.oninput = () => { if (FLOW_COPY[FS.def] && FLOW_COPY[FS.def].nameLabel) FS.names[FS.def] = nm.value; };
   const evs = (state.settings && state.settings.events) || [];
   const sel = $('#set-ev-id');
   sel.innerHTML = '<option value="">— chọn sự kiện —</option>' +
@@ -2842,48 +3243,87 @@ async function buildFlowFields() {
 }
 function renderFlowFields() {
   const box = $('#flow-list');
-  const order = [FS.def].concat(FLOW_DEFS.map((d) => d.id).filter((id) => id !== FS.def));
   box.innerHTML = '';
-  order.forEach((id) => {
-    const d = FLOW_DEFS.find((x) => x.id === id), on = !!FS.on[id], isDef = id === FS.def;
+  FLOW_DEFS.forEach((d) => {
+    const id = d.id, on = id === FS.def;
     const n = flowFrameCount(id), bad = n === 0;
-    const row = document.createElement('div');
+    const row = document.createElement('label');
     row.className = 'flow-row' + (on ? '' : ' off');
     row.innerHTML = `<span class="ic ${FLOW_TILE[id]}"><svg><use href="#${d.icon}"/></svg></span>` +
-      `<span class="tx"><span class="t1"><b>${esc(d.name)}</b><small>· khách thấy là "${esc(d.label)}"</small>${isDef ? '<span class="def-tag">MẶC ĐỊNH</span>' : ''}</span>` +
+      `<span class="tx"><span class="t1"><b>${esc(d.name)}</b><small>· khách thấy là "${esc(d.label)}"</small>${on ? '<span class="def-tag">ĐANG CHẠY</span>' : ''}</span>` +
       `<span class="fr${bad ? ' bad' : ''}"><i></i>${esc(flowFrameText(id, n))}</span></span>` +
-      (on && !isDef ? '<button type="button" class="mk">Đặt mặc định</button>' : '') +
-      `<input type="checkbox" aria-label="${on ? 'Tắt' : 'Bật'} luồng ${esc(d.name)}"${on ? ' checked' : ''}${isDef ? ' disabled' : ''} />`;
-    const mk = row.querySelector('.mk');
-    if (mk) mk.addEventListener('click', () => { FS.def = id; renderFlowFields(); });
-    row.querySelector('input').addEventListener('change', (e) => { FS.on[id] = e.target.checked; renderFlowFields(); });
+      `<input type="radio" name="flow-pick" aria-label="Chạy luồng ${esc(d.name)}"${on ? ' checked' : ''} />`;
+    row.querySelector('input').addEventListener('change', (e) => { if (e.target.checked) { FS.def = id; renderFlowFields(); } });
     box.appendChild(row);
   });
-  // Khách sẽ thấy
-  const enabled = order.filter((id) => FS.on[id]);
-  const multi = enabled.length > 1;
+  // Ô tên (Sinh nhật: tên bé · Đám cưới: tên cô dâu & chú rể) — chỉ hiện khi luồng đang chọn có tên
+  const copy = FLOW_COPY[FS.def] || {}, nmRow = $('#flow-name-row'), nm = $('#set-flow-name');
+  if (nmRow) nmRow.style.display = copy.nameLabel ? '' : 'none';
+  if (copy.nameLabel && nm) {
+    $('#flow-name-label').textContent = copy.nameLabel + ' (luồng ' + FLOW_DEFS.find((x) => x.id === FS.def).label + ')';
+    nm.placeholder = copy.namePh || '';
+    nm.value = FS.names[FS.def] || '';
+  }
+  const dtRow = $('#flow-date-row'), dtIn = $('#set-flow-date');
+  if (dtRow) dtRow.style.display = FS.def === 'wedding' ? '' : 'none';
+  if (dtIn) dtIn.value = FS.dates.wedding || '';
+  const evRow = $('#flow-ev-row');
+  if (evRow) evRow.style.display = FS.def === 'event' ? '' : 'none';
+  renderPhotoIdFields();
   const label = (id) => FLOW_DEFS.find((x) => x.id === id).label;
-  $('#flow-preview').innerHTML = `<b>Khách sẽ thấy: Màn chờ → ${multi ? 'màn "Chọn dịp"' : 'vào thẳng luồng ' + esc(label(enabled[0]))}</b>` +
-    (multi ? `<span class="chips">${enabled.map((id) => `<span class="${id === FS.def ? 'def' : ''}">${esc(label(id))}</span>`).join('')}</span>` : '') +
-    `<small>${multi ? 'Khách chạm "Bắt đầu" rồi chọn 1 trong ' + enabled.length + ' dịp. Dịp mặc định đứng đầu.' : 'Chỉ có 1 luồng đang bật nên khách không phải chọn dịp.'}</small>`;
-  // Cảnh báo: luồng bật mà chưa có khung / hồ sơ sự kiện chưa chạy được
+  $('#flow-preview').innerHTML = `<b>Khách sẽ thấy: Màn chờ → vào thẳng luồng ${esc(label(FS.def))}</b>` +
+    `<small>Chỉ hiện khung của luồng ${esc(label(FS.def))}, không hiện khung của luồng khác.</small>`;
+  // Cảnh báo: luồng chưa có khung / hồ sơ sự kiện chưa chạy được
   const warns = [];
-  const empty = enabled.filter((id) => id !== 'event' && flowFrameCount(id) === 0).map((id) => FLOW_DEFS.find((x) => x.id === id).name);
-  if (empty.length) warns.push('Luồng ' + empty.join(', ') + ' đang bật nhưng chưa có khung riêng — khách chọn dịp này sẽ in bằng khung mặc định của từng kiểu chụp.');
-  if (FS.on.event) {
+  if (FS.def !== 'event' && FS.def !== 'normal' && flowFrameCount(FS.def) === 0)
+    warns.push('Luồng ' + FLOW_DEFS.find((x) => x.id === FS.def).name + ' chưa có khung riêng — khách sẽ in bằng khung mặc định của từng kiểu chụp.');
+  if (FS.def === 'event') {
     const probe = Object.assign({}, state.settings, { eventMode: { enabled: true, activeEventId: FS.evId } });
     const p = eventProblem(probe);
-    if (p) warns.push(p.replace(/ → đang chạy luồng thường\.?$/, '') + ' → khách sẽ không thấy luồng Sự kiện.');
+    if (p) warns.push(p);
   }
   $('#ev-warn').textContent = warns.join('\n');
   $('#ev-warn').style.display = warns.length ? '' : 'none';
 }
+// Luồng PhotoID: bật/tắt kiểu Nam / Nữ và nền Trắng / Xanh. Không cho tắt lựa chọn cuối cùng của một nhóm.
+function renderPhotoIdFields() {
+  const row = $('#flow-pid-row');
+  if (!row) return;
+  row.style.display = FS.def === 'photoid' ? '' : 'none';
+  if (FS.def !== 'photoid') return;
+  const group = (key, list, label) => {
+    const on = FS.photoid[key].map((x) => x.id);
+    return `<div class="pid-set"><span class="pid-set-lb">${esc(label)}</span>` + list.map((x) =>
+      `<label class="pid-opt"><input type="checkbox" data-k="${key}" value="${x.id}"${on.includes(x.id) ? ' checked' : ''}${on.length === 1 && on[0] === x.id ? ' disabled' : ''}>` +
+      (x.color ? `<i class="pid-sw" style="background:${x.color}"></i>` : '') + `${esc(x.name)}</label>`).join('') + '</div>';
+  };
+  row.innerHTML = group('genders', PHOTO_ID.genders, 'Kiểu chụp') + group('backgrounds', PHOTO_ID.backgrounds, 'Màu nền') +
+    '<p class="cam-note">Khách chỉ thấy các lựa chọn đang tích. Chỉ 1 lựa chọn → tự chọn, bỏ qua bước đó.</p>';
+  row.querySelectorAll('input').forEach((el) => el.addEventListener('change', () => {
+    const k = el.dataset.k, list = k === 'genders' ? PHOTO_ID.genders : PHOTO_ID.backgrounds;
+    const ids = [...row.querySelectorAll(`input[data-k="${k}"]:checked`)].map((x) => x.value);
+    FS.photoid = Object.assign({}, FS.photoid, { [k]: list.filter((x) => ids.includes(x.id)) });
+    renderFlowFields();
+  }));
+}
 function saveFlowFields() {
   if (!FS || !window.booth.setFlows) return;
   const c = flowCfg(), f = (state.settings && state.settings.flows) || null;
-  const same = f && c.def === FS.def && c.activeEventId === FS.evId && ['normal', 'birthday', 'event', 'wedding'].every((id) => !!c.on[id] === !!FS.on[id]);
+  const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim();
+  const names = { birthday: clean(FS.names.birthday), wedding: clean(FS.names.wedding), students: clean(FS.names.students) };
+  const on = {};
+  FLOW_DEFS.forEach((d) => { on[d.id] = d.id === FS.def; });
+  const dates = { wedding: /^\d{4}-\d{2}-\d{2}$/.test(FS.dates.wedding || '') ? FS.dates.wedding : '' };
+  const flag = (list, on) => Object.fromEntries(list.map((x) => [x.id, on.some((y) => y.id === x.id)]));
+  const pidNow = photoIdCfg();
+  const photoid = { genders: flag(PHOTO_ID.genders, FS.photoid.genders), backgrounds: flag(PHOTO_ID.backgrounds, FS.photoid.backgrounds) };
+  const pidSame = JSON.stringify(photoid) === JSON.stringify({ genders: flag(PHOTO_ID.genders, pidNow.genders), backgrounds: flag(PHOTO_ID.backgrounds, pidNow.backgrounds) });
+  const same = f && pidSame && c.def === FS.def && c.activeEventId === FS.evId
+    && Object.keys(names).every((k) => flowTitleName(k) === names[k])
+    && flowDate('wedding') === dates.wedding
+    && FLOW_DEFS.every((d) => !!c.on[d.id] === on[d.id]);
   if (same) return;
-  window.booth.setFlows({ def: FS.def, enabled: FS.on, activeEventId: FS.evId }).then((r) => {
+  window.booth.setFlows({ def: FS.def, enabled: on, activeEventId: FS.evId, names, dates, photoid }).then((r) => {
     if (r && r.settings) { state.settings = r.settings; _flowKey = null; maybeApplyFlow(); }
   }).catch((e) => alert('Không lưu được luồng chụp: ' + e.message));
 }
@@ -3235,15 +3675,18 @@ function goHome() {
   PJ.out = null; clearInterval(PJ.timer); PJ.timer = null;
   state.retaking = false;
   $('#retake-modal').classList.remove('show');
-  $('#cam-hint-top').textContent = 'Đứng trong khung sáng để vào ảnh in';
+  state.mode = null;
+  $('#cam-hint-top').textContent = camHint();
   if (videoWrap.parentNode !== $('#cam-host')) $('#cam-host').appendChild(videoWrap);
   // Đóng mọi lớp phủ — nếu không, khách sau sẽ thấy ảnh khách trước.
   ['#settings-modal', '#pin-modal', '#notice-modal', '#confirm-modal'].forEach((sel) => { const el = $(sel); if (el) el.classList.remove('show'); });
   resetSession();
-  state.mode = null;
+  state.mode = null; state.photoId = null;
   ['#print-img', '#decor-img', '#sel-preview', '#print-qr'].forEach((sel) => $(sel).removeAttribute('src'));
   { const v = $('#print-video'); v.pause(); v.removeAttribute('src'); }
-  ['#decor-layer', '#decor-frames', '#select-grid', '#shot-progress'].forEach((sel) => { $(sel).innerHTML = ''; });
+  // decor-layer: chỉ xoá sticker của khách trước — GIỮ #slot-ring (xoá cả lớp làm lượt sau mở Trang trí bị lỗi → màn trống, không có khung)
+  $('#decor-layer').querySelectorAll('.dst').forEach((d) => d.remove());
+  ['#decor-frames', '#select-grid', '#shot-progress'].forEach((sel) => { $(sel).innerHTML = ''; });
   try { stopPayPoll && stopPayPoll(); } catch (_e) {}
   stopCamera();
   show('home');
@@ -3279,7 +3722,6 @@ resetConsent();
 $('#btn-start').addEventListener('click', startFlow);
 // Webadmin / Cài đặt lưu → áp luồng mới ngay nếu đang ở màn chờ, không thì sau lượt hiện tại.
 if (window.booth.onSettingsChanged) window.booth.onSettingsChanged(async (s) => { state.settings = s; await loadExternalEventFrames(); await loadFlowFrames(); _flowKey = null; maybeApplyFlow(); });
-setInterval(() => { if (state.settings && state.settings.eventMode && state.settings.eventMode.enabled) maybeApplyFlow(); }, 30000);   // lịch chạy sự kiện
 
 // ---- init ----
 window.addEventListener('DOMContentLoaded', async () => {
@@ -3294,7 +3736,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   try { state.settings = await window.booth.getSettings(); } catch (_e) {}
   await loadExternalEventFrames();
   await loadFlowFrames();
-  applyFlow(true);
+  try { applyFlow(true); } finally { document.body.classList.remove('flow-loading'); }   // đã biết luồng admin chọn → mới hiện màn chờ (không nháy giao diện Normal)
   snapshotLocalSettings();   // luồng thường hoặc sự kiện đang bật (dựng luôn ảnh mẫu khung)
 });
 
@@ -3304,11 +3746,71 @@ function esc(s) {
 }
 // Màn chờ (spec 4.1): 4 bản in mẫu ĐỨNG THẲNG, xếp chồng trong vùng 580×640 (left, top, rộng — từ sau ra trước).
 // Luồng sự kiện: tối đa 3 bản in mẫu dùng chính khung của sự kiện.
-const HOME_PRINTS = [['C', 0, 70, 260], ['B', 320, 0, 230], ['F', 210, 170, 350], ['A', 60, 320, 450]];
+// Chữ riêng của từng luồng: home = tiêu đề màn chờ · ph = chữ trong khung ảnh trống · mode(name) = tiêu đề màn chọn kiểu
+// (name = tên admin nhập trong Cài đặt → Luồng chụp; Sự kiện = tên hồ sơ sự kiện).
+const FLOW_COPY = {
+  normal: { home: 'Bắt trọn<br><em>khoảnh khắc</em><br>của bạn' },
+  birthday: { home: 'Bắt trọn <em>khoảnh khắc</em> của bé', ph: 'Ảnh sinh nhật', nameLabel: 'Tên bé',
+    namePh: 'vd: Minh Anh → "Minh Anh và những người bạn"', mode: (n) => (n || 'Bé') + ' và những người bạn' },
+  wedding: { home: 'Bắt trọn <em>khoảnh khắc</em> ngày cưới', ph: 'Ảnh cưới', nameLabel: 'Tên cô dâu & chú rể',
+    namePh: 'vd: Lan & Nam → "Lan & Nam và những người thương"', mode: (n) => (n || 'Cô dâu & Chú rể') + ' và những người thương',
+    // Tên thẻ kiểu chụp riêng của luồng (theo id kiểu: A 1 ảnh · B 2 ảnh · C dải 3 ảnh · F 4 ảnh)
+    modeNames: { A: 'Lover', B: 'LoveSick', C: 'TrueLove', F: 'Happy' } },
+  students: { home: 'Bắt trọn <em>khoảnh khắc</em> tuổi học trò', ph: 'Ảnh học trò', nameLabel: 'Tên lớp / trường',
+    namePh: 'vd: 12A1 → "12A1 và những người bạn"', mode: (n) => (n || 'Lớp mình') + ' và những người bạn' },
+  photoid: { home: 'Chụp <em>ảnh thẻ</em><br>lấy ngay tại chỗ', ph: 'Ảnh thẻ' },
+  event: { home: 'Bắt trọn <em>khoảnh khắc</em> tại sự kiện', ph: 'Ảnh sự kiện', mode: (n) => n || 'Bạn muốn chụp kiểu nào?' },
+};
+// Màn chờ luồng thường (thiết kế young-booth-homepage.html 13/11/2026): [kiểu, left, top, rộng, độ nghiêng] trong vùng 580×640,
+// từ sau ra trước — dải Nhật Ký, Ngọt Ngào nghiêng phải, Dịu Dàng, tấm Khoảnh Khắc lớn phía trước.
+const HOME_PRINTS = [['C', 105, 95, 205, -1], ['B', 330, 18, 195, 6], ['F', 300, 218, 272, 4], ['A', 118, 300, 400, -1.5]];
+const HOME_DECOR = '<span class="hp-glow"></span><span class="hp-spark s1">✳</span><span class="hp-spark s2">♡</span><span class="hp-spark s3">✦</span>' +
+  '<svg class="hp-cam" viewBox="0 0 100 76" fill="none"><path d="M15 22h15l7-10h25l7 10h9a8 8 0 0 1 8 8v29a8 8 0 0 1-8 8H15a8 8 0 0 1-8-8V30a8 8 0 0 1 8-8Z" stroke="currentColor" stroke-width="5"/>' +
+  '<circle cx="48" cy="44" r="17" stroke="currentColor" stroke-width="5"/><circle cx="48" cy="44" r="8" fill="#C9A9FF"/><circle cx="74" cy="31" r="3" fill="#E6B4D7"/>' +
+  '<path d="M8 9 2 2M23 5l-1-5M84 10l8-7" stroke="#E8B94D" stroke-width="4" stroke-linecap="round"/></svg>';
 function renderHomeFan() {
   const box = $('#home-fan');
   if (!box) return;
   const place = (src, x, y, w) => `<img src="${src}" alt="" style="left:${(x / 580 * 100).toFixed(2)}%;top:${(y / 640 * 100).toFixed(2)}%;width:${(w / 580 * 100).toFixed(2)}%">`;
+  const copy = FLOW_COPY[state.flowId] || FLOW_COPY.normal;
+  const title = $('#home-title');
+  if (title) title.innerHTML = copy.home;
+  if (state.flowId && state.flowId !== 'normal') {
+    // Màn chờ Sinh nhật / Đám cưới / Sự kiện: 1 khung ảnh lớn. Ảnh: C:\YoungBooth-Frames\home\<luồng>.png|.jpg; chưa có → khung trống.
+    const srcs = ['png', 'jpg'].map((x) => 'file:///C:/YoungBooth-Frames/home/' + state.flowId + '.' + x);
+    box.innerHTML = state.flowId === 'wedding' ? WD_FRAME_EMPTY
+      : `<div class="home-hero-slot"><span class="ph">${esc(copy.ph)}</span><img alt=""></div>`;
+    const img = box.querySelector('img');
+    let i = 0;
+    const next = () => { if (i < srcs.length) img.src = srcs[i++]; else img.remove(); };
+    img.addEventListener('error', next);
+    let framed = false, flowAtLoad = state.flowId;
+    img.addEventListener('load', async () => {
+      // Lồng ảnh mẫu vào KHUNG MẶC ĐỊNH của kiểu Khoảnh Khắc của luồng (vd Students: THPT Quỳnh Lưu 4 – 51 năm) — giống bản in thật
+      if (!framed && state.flowId !== 'wedding') {   // Wedding: ảnh để trơn trong khung viền vàng (thiết kế màn chờ cưới)
+        framed = true;
+        try {
+          const m = flowModes().find((x) => x.id === 'A'), fr = m && defaultFrame(m), em = fr && applyFrame(m, fr);
+          if (em && em.slots && em.canvas) {
+            const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+            c.getContext('2d').drawImage(img, 0, 0);
+            const out = await composeTemplate(em, { scale: Math.min(1, 1100 / em.canvas.w), frames: [c], zoom: false });
+            if (state.flowId === flowAtLoad) { img.src = out.toDataURL('image/jpeg', 0.9); return; }   // load lần 2 → đặt khung theo tỉ lệ bản in
+          }
+        } catch (e) { console.warn('[màn chờ] ghép khung mẫu:', e && e.message); }
+      }
+      if (state.flowId === 'wedding') { box.querySelector('.home-hero-slot').classList.add('has-img'); return; }   // Wedding: ảnh lấp thẻ đỏ đô (CSS contain)
+      // Khung theo đúng tỉ lệ ảnh (ảnh nhóm ngang không bị cắt mất người ở 2 mép), nằm giữa vùng 580×640
+      const slot = box.querySelector('.home-hero-slot'), ar = img.naturalWidth / img.naturalHeight || 1;
+      const W = 0.94, H = 0.92 * 640 / 580;          // vùng cho phép (theo % bề rộng / bề cao hộp)
+      let w = W, h = w / ar * (580 / 640);
+      if (h > 0.92) { h = 0.92; w = h * ar * (640 / 580); }
+      Object.assign(slot.style, { inset: 'auto', left: ((1 - w) / 2 * 100) + '%', top: ((1 - h) / 2 * 100) + '%', width: (w * 100) + '%', height: (h * 100) + '%' });
+      slot.classList.add('has-img');
+    });
+    next();
+    return;
+  }
   if (state.flow) {
     // tờ dọc rộng 230 · tờ ngang rộng 400; giữ cả tấm trong vùng 580×640
     const list = (state.flowFan || []).slice(0, 3), spots = [[0, 40], [300, 0], [90, 280]];
@@ -3319,7 +3821,27 @@ function renderHomeFan() {
     return;
   }
   const t = state.modeThumbs || {};
-  box.innerHTML = HOME_PRINTS.filter(([id]) => t[id]).map(([id, x, y, w]) => place(t[id], x, y, w)).join('');
+  box.innerHTML = HOME_DECOR + HOME_PRINTS.filter(([id]) => t[id]).map(([id, x, y, w, rot]) =>
+    place(t[id], x, y, w).replace('style="', `class="hp-print${id === 'A' ? ' main' : ''}" style="transform:rotate(${rot}deg);`)).join('');
+}
+// Màn chờ Wedding: "Our Wedding" · tên cô dâu & chú rể (tên admin nhập, tách 2 dòng ở dấu &) · ngày cưới · "Together forever".
+const WD_HEART = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.3a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20Z"/></svg>';
+// Thẻ ảnh màn chờ Wedding (thẻ đỏ đô bên phải). Chưa có ảnh C:\YoungBooth-Frames\home\wedding.png|jpg → chữ "Ảnh cô dâu & chú rể".
+const WD_FRAME_EMPTY = '<div class="home-hero-slot wd-frame"><div class="wf-ph">Ảnh cô dâu<br>&amp; chú rể</div><img alt=""></div>';
+function renderWeddingHome() {
+  const box = $('#home-wed');
+  if (!box) return;
+  if (state.flowId !== 'wedding') { box.innerHTML = ''; return; }
+  const name = String((state.flow && state.flow.title) || '').trim();
+  const parts = name ? name.split(/\s*&\s*/).filter(Boolean) : ['Cô Dâu', 'Chú Rể'];
+  const a = parts[0], b = parts.slice(1).join(' & ');
+  const dt = (state.flow && state.flow.date) || '';
+  const date = dt ? dt.split('-').reverse().join(' . ') : '';
+  box.innerHTML = `<div class="wd-script wd-our">Our Wedding${WD_HEART}</div>` +
+    `<div class="wd-name">${esc(a)}</div>` +
+    (b ? `<div class="wd-name">&amp; ${esc(b)}</div>` : '') +
+    (date ? `<div class="wd-date"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01"/></svg>${esc(date)}</div>` : '') +
+    `<div class="wd-script wd-forever">Together forever${WD_HEART}</div>`;
 }
 // 3 chip dưới nút bắt đầu; sự kiện miễn phí → 1 chip "Miễn phí · nhận ảnh qua QR".
 function renderHomeChips() {
@@ -3328,7 +3850,14 @@ function renderHomeChips() {
   const chip = (icon, text) => `<span><svg><use href="#${icon}"/></svg>${esc(text)}</span>`;
   const free = !!eventIdOf() && !(state.flow.payment && state.flow.payment.enabled);   // chỉ hồ sơ sự kiện (ban tổ chức trả)
   if (free) { box.innerHTML = chip('i-qr', 'Miễn phí · nhận ảnh qua QR'); return; }
+  if (state.flowId === 'photoid') {
+    const c = photoIdCfg();
+    box.innerHTML = chip('i-idcard', 'Ảnh thẻ ' + c.genders.map((g) => g.name).join(' · ')) +
+      chip('i-frame', c.backgrounds.map((b) => b.name).join(' / ')) + chip('i-print', '4 ảnh 4×6 cm');
+    return;
+  }
   const n = flowModes().filter((m) => m.kind === 'photo').length;
+  if (state.flowId === 'wedding') { box.innerHTML = chip('i-frame', `${n} kiểu chụp`) + chip('i-print', 'In ảnh') + chip('i-qr', 'QR'); return; }   // Wedding: 1 dòng chữ nhỏ
   box.innerHTML = chip('i-frame', `${n} kiểu chụp`) + chip('i-print', 'In 6×4" tại chỗ') + chip('i-qr', 'Lấy ảnh qua QR');
 }
 // Dải ưu đãi chạy chữ (góc dưới trái màn chờ, chỉ luồng thường): "Ưu đãi tháng N" + nội dung theo tháng hiện tại
@@ -3344,7 +3873,8 @@ function buildHomeShowcase() {
   if (_tickerTimer) { clearInterval(_tickerTimer); _tickerTimer = null; }
   if (!items.length) { wrap.innerHTML = ''; return; }
   const title = (promo.offersTitle || 'Ưu đãi') + ' tháng ' + month;
-  wrap.innerHTML = `<div class="ticker"><strong>${esc(title)}</strong><span class="tk-text"></span>` +
+  wrap.innerHTML = `<div class="ticker"><svg class="tk-gift" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 12v9H4v-9M2 7h20v5H2zM12 21V7M12 7H7.5a2.5 2.5 0 1 1 2.5-2.5C10 6 12 7 12 7Zm0 0h4.5A2.5 2.5 0 1 0 14 4.5C14 6 12 7 12 7Z"/></svg>` +
+    `<strong>${esc(title)}</strong><span class="tk-sep"></span><span class="tk-text"></span>` +
     `<span class="dots">${items.map(() => '<i></i>').join('')}</span></div>`;
   const text = wrap.querySelector('.tk-text'), dots = [...wrap.querySelectorAll('.dots i')];
   let n = 0;

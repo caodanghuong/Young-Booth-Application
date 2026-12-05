@@ -10,8 +10,10 @@ import frame_sets as fs
 from frame_kit import rgba, rect, stroke_rect, circle, comp, lin_grad, draw_text, text_width, fake_qr, punch, Fonts, _family
 
 # ---------------------------------------------------------------- thông số chuẩn (px in thật, 300 dpi)
-PRINT = dict(ratio=1.5, pad=36, gap=18, band=132, logoH=84, qr=120, qrPad=6, title=48, sub=26, lineGap=8,
-             nk=dict(border=6, inner=21, logoH=72, title=40, sub=22))
+# 13/11/2026: ảnh to hơn — dải dưới 132→108, khe 18→12, QR 120→96 (≈8 mm, đừng nhỏ hơn ~90), logo 84→59,
+#             Nhật Ký: viền trong 21→12, logo 72→50. Lề an toàn 36px giữ nguyên (máy in cắt mép).
+PRINT = dict(ratio=1.5, pad=36, gap=12, band=108, logoH=59, qr=96, qrPad=5, title=48, sub=26, lineGap=8,
+             nk=dict(border=6, inner=12, logoH=50, title=40, sub=22))
 LOGO_AR = 354 / 113                        # tỉ lệ logo.png (giữ nguyên tỉ lệ khi vẽ)
 SHEETS = {'A': (1800, 1200), 'B': (1200, 1800), 'C': (1200, 1800), 'F': (1800, 1200)}
 GRID = {'A': (1, 1), 'B': (1, 2), 'F': (2, 2)}  # cột × hàng
@@ -84,18 +86,6 @@ STD_GROUPS = {
                       ('line2', 'Chữ sau dấu nối', 'Hạnh Phúc', 'title'), ('date', 'Ngày (trống = hôm nay)', '', 'sub')),
     'event-orientation': _g('Khung Orientation Day', ('title', 'Tên sự kiện', 'ORIENTATION', 'title'),
                             ('title2', 'Chữ phụ tên sự kiện', 'day', 'title'), ('tagline', 'Khẩu hiệu', 'Future Starts Here', 'sub')),
-    'quockhanh': _g('Khung Quốc Khánh 02.09', ('title', 'Dòng chính', 'VIỆT NAM', 'title'), ('date', 'Ngày lễ', '02.09', 'sub')),
-    'qk-motto': _g('Khung Độc Lập (Xanh Nhạt · Đỏ Bóng)', ('header', 'Khẩu hiệu', 'ĐỘC LẬP — TỰ DO — HẠNH PHÚC', 'title'),
-                   ('title', 'Dòng phụ 1', 'VIỆT NAM', 'sub'), ('years', 'Dòng phụ 2', '1945 - 2026', 'sub')),
-    'qk-29': _g('Khung Quốc Khánh 2.9 – Đỏ Trắng', ('header', 'Dòng chính', 'MỪNG QUỐC KHÁNH', 'title'),
-                ('badge', 'Số lớn', '2.9', 'sub'), ('footer', 'Dòng phụ', 'VIỆT NAM TỰ HÀO', 'sub')),
-    'qk-white-flags': _g('Khung Trắng Cờ Hoa', ('header', 'Dòng chính', 'Độc lập - Tự do', 'title'), ('kicker', 'Dòng phụ', 'Còn gì vui hơn ?', 'sub')),
-    'qk-maroon': _g('Khung Đỏ Thẫm Hoa Văn', ('header', 'Khẩu hiệu', 'ĐỘC LẬP - TỰ DO', 'title'), ('date', 'Ngày (trống = hôm nay)', '', 'sub')),
-    'qk-bronze': _g('Khung Không Gì Quý Hơn Độc Lập Tự Do', ('kicker', 'Dòng chính 1', 'CHÀO MỪNG', 'title'),
-                    ('header', 'Dòng chính 2', 'QUỐC KHÁNH', 'title'), ('title', 'Dòng chính 3', 'VIỆT NAM', 'title'),
-                    ('quote', 'Câu trích', '“Không có gì quý hơn độc lập, tự do.”', 'sub')),
-    'qk-airmail': _g('Khung Thư Bưu Chính 2/9', ('para1', 'Dòng chính', '2/9 – Ngày Quốc khánh', 'title'), ('date', 'Ngày (trống = hôm nay)', '', 'sub')),
-    'trungthu': _g('Khung Trung Thu', ('title', 'Dòng chính', 'Happy Mid Autumn', 'title'), ('date', 'Ngày (trống = hôm nay)', '', 'sub')),
     'rv': _g('Khung Đỏ Rượu Vang', ('line1', 'Chữ 1', 'Love', 'title'), ('line2', 'Chữ 2', 'Forever', 'title'),
              ('date', 'Ngày (trống = hôm nay)', '', 'sub'), ('thanks', 'Lời cảm ơn', 'Thank You', 'sub')),
     'lc': _g('Khung Chanh Vàng', ('mono', 'Dòng chính (vd chữ cái đầu)', 'Love', 'title'), ('date', 'Ngày (trống = hôm nay)', '', 'sub')),
@@ -109,9 +99,14 @@ STD_GROUPS = {
     'cosmos': _g('Khung Cosmos', ('line1', 'Dòng chính – phần 1', 'Khoảnh khắc', 'title'), ('line2', 'Dòng chính – phần 2', 'có cá tính', 'title'),
                  ('date', 'Ngày (trống = hôm nay)', '', 'sub')),
     'music': _g('Khung Music Player', ('title', 'Tên bài hát', 'Khoảnh Khắc', 'title'), ('artist', 'Nghệ sĩ', 'Young Booth', 'sub')),
+    'music-strip': _g('Khung Music Player dải', ('title', 'Tên bài hát', 'Khoảnh khắc của chúng ta', 'title'),
+                      ('artist', 'Nghệ sĩ', 'YoungBooth', 'sub'), ('date', 'Ngày (trống = hôm nay)', '', 'sub')),
+    'meow': _g('Khung Mèo Đen', ('title', 'Dòng chính', 'Meow Meow', 'title'), ('date', 'Ngày (trống = hôm nay)', '', 'sub')),
+    'daily': _g('Khung Báo Cũ The Daily Moments', ('title', 'Tên báo', 'THE DAILY MOMENTS', 'title'),
+                ('tagline', 'Dòng phụ', 'special edition', 'sub'), ('date', 'Ngày (trống = hôm nay)', '', 'sub')),
+    'ticket': _g('Khung Vé Hạnh Phúc', ('title', 'Dòng chính', 'TICKET TO HAPPINESS', 'title'), ('date', 'Ngày (trống = hôm nay)', '', 'sub')),
+    'after-hours': _g('Khung After Hours', ('title', 'Dòng chính', 'After Hours', 'title'), ('date', 'Ngày (trống = hôm nay)', '', 'sub')),
     'polaroid-love': _g('Khung Polaroid Giấy Cũ', ('caption', 'Dòng chính', 'i love you <3', 'title'), ('date', 'Ngày (trống = hôm nay)', '', 'sub')),
-    'truong': _g('Khung Trường cấp 3', ('school', 'Tên trường', 'TRƯỜNG THPT YOUNG BOOTH', 'title'),
-                 ('khoa', 'Khóa', 'Khóa 2023 – 2026', 'sub'), ('slogan', 'Khẩu hiệu', 'THANH XUÂN', 'sub')),
 }
 
 # ---------------------------------------------------------------- danh mục khung chuẩn
@@ -128,27 +123,19 @@ COLORS = {   # (nền, chữ) — khung chỉ còn màu dùng màu spec 6.3; khu
     'A-cosmos': ('#f4eefb', '#3b2d4f'), 'A-cosmos-hero': ('#f4f3f1', '#111111'), 'A-polaroid-love': ('#ffffff', '#c8557a'),
     'B-std-white': ('#ffffff', '#5a3a2e'), 'C-std-white': ('#ffffff', '#5a3a2e'), 'C-cosmos': ('#fbf3e9', '#7a5a48'),
     'C-cosmos-noir': ('#0f0f0f', '#f4f3f1'), 'F-cosmos': ('#f4eefb', '#3b2d4f'), 'A-music-gray': ('#6a6a6a', '#ffffff'),
-    'A-music-night': ('#2a2238', '#e8ddf0'), 'EV-A-bc-d1': ('#efe7d3', '#4e4434'), 'EV-B-pl-n2': ('#ffffff', '#8c8680'),
+    'A-music-night': ('#2a2238', '#e8ddf0'), 'C-music-strip': ('#343538', '#ffffff'), 'C-meow': ('#faf7ee', '#1a1a1a'), 'C-daily': ('#efe6d2', '#1f1a14'), 'C-ticket': ('#f4efe4', '#1c1c1c'), 'C-after-hours': ('#f1e9da', '#2b2520'), 'EV-A-bc-d1': ('#efe7d3', '#4e4434'), 'EV-B-pl-n2': ('#ffffff', '#8c8680'),
     'EV-B-ht-d2': ('#f6f1e6', '#3f5446'), 'EV-A-nc-n1': ('#f8f2e7', '#7a1e22'),
     'C-night-sky': (None, '#f7d774'), 'F-night-sky': (None, '#f7d774'), 'F-night-sky-violet': (None, '#e8ddf0'),
     'F-crystal-pink': (None, '#8c4a5a'), 'F-gold-stars-blush': (None, '#8c4a5a'), 'C-clover-sage': (None, '#3f5a36'),
     'A-clover-sage': (None, '#3f5a36'), 'EV-A-cs-n1': (None, '#3f5a36'), 'EV-A-sv-n1': (None, '#f2c94c'),
     'EV-A-lc-n1': (None, '#7a5a1e'), 'EV-F-lc-n3': (None, '#7a5a1e'), 'EV-B-rv-d2': (None, '#f5efe6'), 'EV-A-rv-n1': (None, '#f5efe6'),
-    'C-quoc-khanh': (None, '#d42a2a'), 'F-quoc-khanh': (None, '#d42a2a'), 'C-sunburst': (None, '#c8252b'),
-    'C-qk-29': (None, '#d42a2a'), 'F-qk-29': (None, '#d42a2a'), 'C-qk-white-flags': (None, '#c8252b'), 'F-qk-white-flags': (None, '#c8252b'),
-    'C-qk-blue': (None, '#1f2a44'), 'F-qk-blue': (None, '#1f2a44'), 'C-qk-maroon': (None, '#ffd21f'), 'F-qk-maroon': (None, '#ffd21f'),
-    'C-qk-bronze': (None, '#f1d58a'), 'F-qk-bronze': (None, '#f1d58a'), 'C-qk-airmail': (None, '#c8252b'), 'F-qk-airmail': (None, '#c8252b'),
+    'C-sunburst': (None, '#c8252b'),
     'EV-C-orientation': (None, '#ffffff'), 'EV-B-orientation': (None, '#ffffff'),
-    'A-tet-truong': (None, '#f7d98a'), 'B-tet-truong': (None, '#f7d98a'), 'C-tet-truong': (None, '#f7d98a'), 'F-tet-truong': (None, '#f7d98a'),
 }
-RENAME = {'EV-F-lc-n3': 'Chanh Vàng – 4 ảnh', 'F-qk-airmail': 'Thư Bưu Chính 2/9'}
+STRIP_INK = {'C-music-strip': '#4a4b4f', 'C-ticket': '#8f8a82'}   # màu viền dải Nhật Ký khác màu chữ (mặc định viền = màu chữ)
+RENAME = {'EV-F-lc-n3': 'Chanh Vàng – 4 ảnh'}
 # Chia Đôi (D) bỏ khỏi bản in chuẩn → id cũ trỏ sang khung Ngọt Ngào tương ứng (FRAME_ALIASES trong config.js).
-D_ALIASES = {'D-default': 'B-scrapbook', 'D-std-white': 'B-std-white', 'D-tet-truong': 'B-tet-truong'}
-# Tết Trường: sticker cắt dán đặt ở lề trống (không chạm ô ảnh). Ngọt Ngào / Nhật Ký kín lề → chỉ còn hoạ tiết + sao.
-TR_DECO = {
-    'A': [('mai_r', 100, 130, 88, 0), ('lixi', 1700, 330, 84, 8), ('camera', 100, 620, 84, -8), ('banhchung', 1700, 880, 84, 6)],
-    'F': [('mai_r', 900, 120, 96, 0), ('lixi', 900, 420, 92, 8), ('medal', 900, 720, 92, -6), ('book', 900, 950, 80, 6)],
-}
+D_ALIASES = {'D-default': 'B-scrapbook', 'D-std-white': 'B-std-white'}
 
 
 def _lum(hexcol):
@@ -164,11 +151,13 @@ def catalog():
     out = [dict(d, kind=d['mode'], src=None, textGroup=d.get('textGroup', 'chung'), lib=d.get('lib')) for d in DEFAULTS]
     for f in fs.FR:
         if f['mode'] == 'D': continue
+        if f.get('holiday'): continue          # 13/11/2026: bỏ hết khung dịp lễ (Quốc Khánh, Trung Thu, Tết Trường)
         bg, ink = COLORS.get(f['id'], (None, None))
         style = None if f.get('external') else f.get('style')
         e = dict(id=f['id'], mode=f['mode'], kind=f['mode'], name=RENAME.get(f['id'], f['name']), lib=f.get('lib'),
                  textGroup=f.get('textGroup') or 'chung', hidden=f.get('hidden'), holiday=f.get('holiday'), event=f.get('event'),
-                 file=f.get('file', f['id']), src=None if style in COLOR_ONLY else f)
+                 file=f.get('file', f['id']), src=None if style in COLOR_ONLY else f, ext=bool(f.get('external')),
+                 stripInk=STRIP_INK.get(f['id']))
         e['background'] = bg or f['background']
         e['ink'] = ink or _ink_for(e['background'])
         out.append(e)
@@ -184,8 +173,6 @@ def std_source(e):
              keep=[(b['rect'][0] - 10, b['rect'][1] - 10, b['rect'][0] + b['rect'][2] + 10, b['rect'][1] + b['rect'][3] + 10)
                    for b in L['bands']], cut2inch=None)
     g['band'] = min(b['rect'][1] for b in L['bands']) - 12          # Cỏ Bốn Lá: dải cỏ đậm phía sau dải chữ
-    if f.get('style') == 'tet-truong':
-        g.update(shapes=['rect'], badges=[], deco=TR_DECO.get(kind, []))
     for k in ('stars',):                                              # khoá bắt buộc của vài phong cách (toạ độ cũ → bỏ)
         g.setdefault(k, [])
     return g
@@ -204,8 +191,12 @@ def render_std(e, fonts, asset_dir):
     return punch(img, g['slots'])
 
 
+NO_TAGLINE = {'C-std-white'}   # chủ app 29/11/2026: Nhật Ký luồng Normal bỏ dòng 'SAVE THE DATE' (bản Wedding WD-C-std-white vẫn giữ)
+
+
 def default_texts(e):
-    return STD_GROUPS[e['textGroup']][1] if e['textGroup'] in STD_GROUPS else STD_GROUPS['chung'][1]
+    t = STD_GROUPS[e['textGroup']][1] if e['textGroup'] in STD_GROUPS else STD_GROUPS['chung'][1]
+    return [x for x in t if not (e.get('id') in NO_TAGLINE and x['id'] == 'tagline')]
 
 
 def band_lines(e):
@@ -229,7 +220,7 @@ def draw_band(img, fonts, e, logo, qr_seed=3):
     L = LAYOUTS[e['kind']]
     for s in L['strips']:
         stroke_rect(img, s['x'] + s['border'] / 2, s['y'] + s['border'] / 2, s['x'] + s['w'] - s['border'] / 2,
-                    s['y'] + s['h'] - s['border'] / 2, e['ink'], s['border'], radius=10)
+                    s['y'] + s['h'] - s['border'] / 2, e.get('stripInk') or e['ink'], s['border'], radius=10)
     title, sub = band_lines(e)
     for b in L['bands']:
         lg = b['logo']
@@ -289,7 +280,9 @@ def build(out_dir, asset_dir=None, log=print, only=None):
                 log(f"  {e['id']:<24} ⚠ không vẽ được hoạ tiết ({type(ex).__name__}: {ex}) → chỉ giữ màu"); e['src'] = None
         base = os.path.join(out_dir, OUT_SUB, *e.get('file', e['id']).split('/'))
         os.makedirs(os.path.dirname(base), exist_ok=True)
-        if png is not None: png.save(base + '.png', optimize=True)
+        if png is None and e.get('ext') and os.path.exists(base + '.png'):   # PNG vẽ bằng script riêng → giữ nguyên, chỉ dựng thumb
+            png = Image.open(base + '.png').convert('RGBA')
+        elif png is not None: png.save(base + '.png', optimize=True)
         make_thumb(e, png, fonts, logo).save(base + '-thumb.png', optimize=True)
         w = check(e); n += 1
         log(f"  {e['id']:<24} {KIND_NAMES[e['kind']]:<12} {'hoạ tiết' if png is not None else 'chỉ màu':<9} {e['background']}/{e['ink']}"
@@ -304,6 +297,7 @@ def _frame_js(e, has_png):
     for k in ('hidden', 'holiday', 'event'):
         if e.get(k) is not None: o[k] = e[k]
     o['textGroup'] = e['textGroup']; o['background'] = e['background']; o['ink'] = e['ink']
+    if e.get('stripInk'): o['stripInk'] = e['stripInk']
     if has_png: o['overlay'] = url('.png')
     o['thumb'] = url('-thumb.png')
     o['texts'] = default_texts(e)
@@ -312,7 +306,7 @@ def _frame_js(e, has_png):
 
 def emit_config(path, out_dir='C:/YoungBooth-Frames'):
     cat = catalog()
-    has_png = lambda e: e['src'] is not None and os.path.exists(os.path.join(out_dir, OUT_SUB, *e.get('file', e['id']).split('/')) + '.png')
+    has_png = lambda e: (e['src'] is not None or e.get('ext')) and os.path.exists(os.path.join(out_dir, OUT_SUB, *e.get('file', e['id']).split('/')) + '.png')
     out = [fs.BEGIN.replace('py scripts/make-frames.py config', 'py scripts/make-frames.py std config'),
            '// BẢN IN CHUẨN (YoungBooth_UI_Redesign_Spec.md mục 6, 11–13): mọi khung chung 1 bố cục — ô ảnh 3:2, dải dưới logo · chữ · QR.',
            '// Nguồn: scripts/print_std.py (thông số, toạ độ, danh mục khung, nhóm chữ). Sửa ở đó rồi chạy lại, KHÔNG sửa tay khối này.',

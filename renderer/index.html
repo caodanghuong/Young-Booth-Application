@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="fonts/fonts.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
+<body class="flow-loading">
   <!-- Bộ icon nét mảnh dùng chung (thay emoji) -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -26,7 +26,9 @@
     <symbol id="i-cake" viewBox="0 0 24 24"><path d="M4 20h16M5 20v-7h14v7M5 15.5c2.3 1.4 4.7 1.4 7 0s4.7-1.4 7 0M12 13V9M12 6.5c.9-.9.9-1.9 0-3-.9 1.1-.9 2.1 0 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-rings" viewBox="0 0 24 24"><circle cx="9" cy="14.5" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="15" cy="14.5" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 6l2-2.5L14 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-    <symbol id="i-zoomout" viewBox="0 0 24 24"><path d="M20 20l-4.5-4.5M8.5 11h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="i-idcard" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="11" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.8 16.2c.6-1.6 1.8-2.4 3.2-2.4s2.6.8 3.2 2.4M14.5 10h4M14.5 13.5h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-grad" viewBox="0 0 24 24"><path d="M2.5 9.5L12 5l9.5 4.5L12 14z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M6.5 11.7v4.3c0 1.4 2.5 2.8 5.5 2.8s5.5-1.4 5.5-2.8v-4.3M21.5 9.5v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-zoomout"viewBox="0 0 24 24"><path d="M20 20l-4.5-4.5M8.5 11h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
     <symbol id="i-resize" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-left" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -55,35 +57,92 @@
 
     <!-- ============ 4.1 MÀN CHỜ ============ -->
     <section class="screen active" id="screen-home">
+      <!-- Màn chờ luồng WEDDING: nền kem, ruy băng vàng, hoa hồng kem ở góc (chỉ hiện khi body.flow-wedding) -->
+      <!-- Hoa góc màn chờ Wedding (chỉ hiện khi body.flow-wedding): 1 ảnh cụm hoa góc phải trên, CSS lật ngang → góc trái trên, lật dọc → góc phải dưới.
+           Ảnh: renderer/home/wedding-hoa-goc.png (scripts/make-wedding-hoa-goc.py) -->
+      <div class="wed-flowers" aria-hidden="true"><img class="wf-tl" src="home/wedding-hoa-goc.png" alt=""><img class="wf-br" src="home/wedding-hoa-goc.png" alt=""></div>
+      <div class="wed-decor" aria-hidden="true">
+        <svg width="0" height="0" style="position:absolute">
+          <defs>
+            <radialGradient id="wdPetal" cx="50%" cy="40%" r="65%"><stop offset="0" stop-color="#FFF7F8"/><stop offset=".65" stop-color="#F8DDE2"/><stop offset="1" stop-color="#E8B3BD"/></radialGradient>
+            <linearGradient id="wdGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F5D3D9"/><stop offset=".5" stop-color="#D08A97"/><stop offset="1" stop-color="#F2CDD3"/></linearGradient>
+            <symbol id="wd-rose" viewBox="-50 -50 100 100">
+              <!-- 5 cánh ngoài · 5 cánh giữa (lệch 36°) · nụ cuộn ở tâm -->
+              <g fill="url(#wdPetal)" stroke="#E2AAB4" stroke-width="1">
+                <path id="wdP1" d="M0 0C-30-6-34-44-4-48 4-50 14-48 18-44 34-30 22-6 0 0Z"/>
+                <use href="#wdP1" transform="rotate(72)"/><use href="#wdP1" transform="rotate(144)"/><use href="#wdP1" transform="rotate(216)"/><use href="#wdP1" transform="rotate(288)"/>
+                <g transform="rotate(36) scale(.72)"><use href="#wdP1"/><use href="#wdP1" transform="rotate(72)"/><use href="#wdP1" transform="rotate(144)"/><use href="#wdP1" transform="rotate(216)"/><use href="#wdP1" transform="rotate(288)"/></g>
+                <path d="M-15-4C-16-16-4-21 6-18 16-15 18-2 12 8 5 17-9 16-14 8Z" fill="#F9E1E6"/>
+              </g>
+              <path d="M-9 2C-10-8 2-12 8-6 13-1 8 7 1 6-4 5-4-1 1-2" fill="none" stroke="#C87C8A" stroke-width="1.5" stroke-linecap="round"/>
+              <path d="M-14 6C-10 13 4 15 11 9" fill="none" stroke="#D898A3" stroke-width="1.1" stroke-linecap="round"/>
+            </symbol>
+            <symbol id="wd-leaf" viewBox="0 0 60 24"><path d="M0 12C14-2 44-2 60 12 44 26 14 26 0 12Z" fill="#A9BFA3"/><path d="M2 12H56" stroke="#8CA587" stroke-width="1.2"/></symbol>
+            <symbol id="wd-bud" viewBox="-6 -6 12 12"><circle r="4.4" fill="#FFFAFB" stroke="#EBC3CA" stroke-width="1"/><circle r="1.4" fill="#E3A3AE"/></symbol>
+          </defs>
+        </svg>
+        <!-- ruy băng vàng mờ chạy qua nền -->
+        <svg class="wd-ribbon" viewBox="0 0 1600 1000" preserveAspectRatio="none" fill="none">
+          <path d="M-40 760C220 600 300 980 620 860S980 560 1240 700 1520 980 1660 880" stroke="url(#wdGold)" stroke-width="34" opacity=".28" stroke-linecap="round"/>
+          <path d="M-40 790C230 640 320 1000 630 890S990 600 1250 730 1530 1000 1660 910" stroke="#fff" stroke-width="6" opacity=".55" stroke-linecap="round"/>
+          <path d="M760 -40C900 120 1180 40 1320 160S1560 120 1660 40" stroke="url(#wdGold)" stroke-width="22" opacity=".22" stroke-linecap="round"/>
+        </svg>
+        <!-- cụm hoa: góc trên trái · dưới trái · dưới phải -->
+        <svg class="wd-cluster tl" viewBox="0 0 300 260">
+          <use href="#wd-leaf" x="120" y="60" width="90" height="36" transform="rotate(25 165 78)"/>
+          <use href="#wd-leaf" x="20" y="170" width="80" height="32" transform="rotate(70 60 186)"/>
+          <use href="#wd-rose" x="-40" y="-50" width="170" height="170"/>
+          <use href="#wd-rose" x="90" y="-30" width="110" height="110"/>
+          <use href="#wd-rose" x="20" y="90" width="100" height="100"/>
+          <use href="#wd-bud" x="200" y="10" width="16" height="16"/><use href="#wd-bud" x="225" y="40" width="12" height="12"/>
+          <use href="#wd-bud" x="130" y="120" width="14" height="14"/><use href="#wd-bud" x="110" y="170" width="11" height="11"/>
+        </svg>
+        <svg class="wd-cluster bl" viewBox="0 0 260 300">
+          <use href="#wd-leaf" x="60" y="80" width="90" height="36" transform="rotate(-50 105 98)"/>
+          <use href="#wd-rose" x="-50" y="150" width="170" height="170"/>
+          <use href="#wd-rose" x="60" y="210" width="110" height="110"/>
+          <use href="#wd-bud" x="40" y="110" width="14" height="14"/><use href="#wd-bud" x="20" y="70" width="11" height="11"/>
+          <use href="#wd-bud" x="120" y="170" width="13" height="13"/><use href="#wd-bud" x="150" y="200" width="10" height="10"/>
+        </svg>
+        <svg class="wd-cluster br" viewBox="0 0 320 300">
+          <use href="#wd-leaf" x="120" y="70" width="100" height="40" transform="rotate(-65 170 90)"/>
+          <use href="#wd-leaf" x="30" y="190" width="90" height="36" transform="rotate(-15 75 208)"/>
+          <use href="#wd-rose" x="150" y="120" width="200" height="200"/>
+          <use href="#wd-rose" x="60" y="190" width="130" height="130"/>
+          <use href="#wd-rose" x="220" y="40" width="110" height="110"/>
+          <use href="#wd-bud" x="150" y="80" width="14" height="14"/><use href="#wd-bud" x="110" y="150" width="12" height="12"/>
+          <use href="#wd-bud" x="200" y="20" width="11" height="11"/><use href="#wd-bud" x="40" y="170" width="12" height="12"/>
+        </svg>
+        <span class="wd-spark s1">✦</span><span class="wd-spark s2">✦</span><span class="wd-spark s3">✧</span>
+      </div>
       <div class="home">
         <div class="home-copy">
-          <img class="home-logo" id="home-logo" src="file:///C:/YoungBooth-Frames/logo.png" alt="YoungBooth" />
+          <div class="home-brand"><img class="home-logo" id="home-logo" src="file:///C:/YoungBooth-Frames/logo-man-hinh.png" alt="YoungBooth" /></div>
           <div class="home-ev-badge" id="home-ev-badge"></div>
-          <h1 class="home-title" id="home-title">Bắt trọn <em>khoảnh khắc</em> của bạn</h1>
+          <!-- Chữ màn chờ Wedding: Our Wedding · tên cô dâu & chú rể · ngày cưới · Together forever (app.js renderWeddingHome) -->
+          <div class="home-wed" id="home-wed"></div>
+          <h1 class="home-title" id="home-title">Bắt trọn<br><em>khoảnh khắc</em><br>của bạn</h1>
+          <div class="home-underline" aria-hidden="true"></div>
           <p class="home-sub" id="home-sub">Chụp, chọn khung, in ngay tại chỗ và quét QR để lấy ảnh về điện thoại.</p>
-          <button class="btn btn-primary btn-cta" id="btn-start" type="button"><span class="lbl">Chạm để bắt đầu</span></button>
+          <button class="btn btn-primary btn-cta" id="btn-start" type="button">
+            <span class="cta-cam" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/></svg></span>
+            <span class="lbl">Chạm để bắt đầu</span>
+            <span class="cta-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+          </button>
           <div class="home-chips" id="home-chips"></div>
+          <!-- Dải ưu đãi theo tháng (config home.promo.byMonth) -->
+          <div class="home-showcase" id="home-showcase"></div>
         </div>
         <div class="home-prints" id="home-fan" aria-hidden="true"></div>
       </div>
-      <!-- Dải ưu đãi chạy chữ theo tháng (config home.promo.byMonth) -->
-      <div class="home-showcase" id="home-showcase"></div>
       <!-- Màn chờ LUỒNG SỰ KIỆN giao diện riêng (chỉ hiện khi body.event-mode) — app.js renderEventHome() -->
       <div class="home-event" id="home-event"></div>
-    </section>
-
-    <!-- ============ 11.2 CHỌN DỊP (chỉ khi bật từ 2 luồng trở lên) ============ -->
-    <section class="screen" id="screen-occasion">
-      <div class="pick occasion">
-        <h2 class="screen-title">Hôm nay bạn chụp cho dịp gì?<span>Chạm vào một dịp</span></h2>
-        <div class="occ-grid" id="occ-grid"></div>
-      </div>
     </section>
 
     <!-- ============ 4.2 CHỌN KIỂU ============ -->
     <section class="screen" id="screen-mode">
       <div class="pick">
-        <h2 class="screen-title">Bạn muốn chụp kiểu nào?<span>Chạm vào một khung</span></h2>
+        <h2 class="screen-title">Bạn muốn chụp <em>kiểu nào?</em><span>Chọn vào một khung yêu thích nhé!</span></h2>
         <div class="mode-grid" id="mode-grid"></div>
         <div class="mode-motion" id="mode-motion"></div>
       </div>
@@ -118,7 +177,7 @@
               <div class="cg-title">Nhìn vào máy ảnh</div>
               <div class="cg-sub">Chuẩn bị tạo dáng, ảnh sẽ tự chụp sau khi đếm ngược</div>
             </div>
-            <div class="print-guide" id="print-guide" aria-hidden="true"></div>
+            <div class="print-guide" id="print-guide" aria-hidden="true"><span class="pid-face"></span></div>
             <div class="camera-hint top" id="cam-hint-top">Đứng trong khung sáng để vào ảnh in</div>
             <div class="camera-hint bottom" id="cam-hint-bottom">Phần trong khung sẽ được in</div>
             <div class="countdown" id="countdown"></div>
@@ -342,8 +401,17 @@
         <div id="flow-wrap">
           <hr class="set-sep" />
           <div class="set-cam-head"><span>Luồng chụp</span></div>
-          <p class="cam-note">Bật luồng nào thì khách được chọn luồng đó. Luồng mặc định luôn bật và đứng đầu. Áp dụng từ lượt chụp tiếp theo.</p>
+          <p class="cam-note">Chọn 1 luồng để chạy — khách chỉ thấy luồng này và khung của luồng này. Áp dụng từ lượt chụp tiếp theo.</p>
           <div class="flow-list" id="flow-list"></div>
+          <div class="set-row" id="flow-name-row">
+            <label for="set-flow-name" id="flow-name-label">Tên</label>
+            <input type="text" id="set-flow-name" class="set-text" maxlength="40" />
+          </div>
+          <div class="set-row" id="flow-date-row">
+            <label for="set-flow-date">Ngày cưới (hiện ở màn chờ — để trống nếu không muốn hiện)</label>
+            <input type="date" id="set-flow-date" class="set-text" />
+          </div>
+          <div class="set-row col pid-row" id="flow-pid-row" style="display:none"></div>
           <div class="set-row" id="flow-ev-row">
             <label for="set-ev-id">Hồ sơ sự kiện cho luồng Sự kiện</label>
             <select id="set-ev-id" class="webcam-select"></select>
@@ -445,6 +513,7 @@
   <script src="vendor/mp4-muxer.js"></script>
   <script src="config.js"></script>
   <script src="color-engine.js"></script>
+  <script src="photo-id.js"></script>
   <script src="app.js"></script>
   <script src="color-ui.js"></script>
 </body>

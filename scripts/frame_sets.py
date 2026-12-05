@@ -1742,6 +1742,19 @@ def mus_fixed():
 MUS = dict(set='19', style='music', textGroup='music', slots=[S(70, 220, 1060, 760, 44)], qr=qr(120, (1586, 282)))
 add(id='A-music-gray', mode='A', name='Music Player – Xám', mus='gray', background='#6a6a6a', texts=mus_texts('#cdcdcd'), fixed=mus_fixed(), **MUS)
 add(id='A-music-night', mode='A', name='Music Player – Đêm Tím', mus='night', background='#2a2238', texts=mus_texts('#bcb6c8'), fixed=mus_fixed(), **MUS)
+# #21 Nhật Ký Music Player (gốc: photo-strip-demo.html): 2 dải 2×6 trên tờ 4×6, ô ảnh theo bố cục chuẩn PRINT_STD.layouts.C.
+# PNG vẽ bằng scripts/make-frame-music-strip.js (external → print_std chỉ dựng thumb từ PNG có sẵn, không vẽ đè).
+add(id='C-music-strip', mode='C', name='Music Player – Than Chì', set='21', textGroup='music-strip', background='#343538',
+    canvas=CP, external=True)
+# #22 Nhật Ký Mèo Đen – Giấy Kẻ (gốc: ảnh khung "MEOW" chủ app gửi 12/11/2026), vẽ lại vector trên bố cục chuẩn.
+# PNG vẽ bằng scripts/make-frame-meow.js (external).
+add(id='C-meow', mode='C', name='Mèo Đen – Giấy Kẻ', set='22', textGroup='meow', background='#faf7ee', canvas=CP, external=True)
+# #23 Nhật Ký Báo Cũ – The Daily Moments (gốc: ảnh khung dải báo cũ chủ app gửi 12/11/2026). PNG: scripts/make-frame-daily.js (external).
+add(id='C-daily', mode='C', name='Báo Cũ – The Daily Moments', set='23', textGroup='daily', background='#efe6d2', canvas=CP, external=True)
+# #24 Nhật Ký Vé Hạnh Phúc – Ticket To Happiness (gốc: ảnh khung dải vé máy bay chủ app gửi 12/11/2026). PNG: scripts/make-frame-ticket.js (external).
+add(id='C-ticket', mode='C', name='Vé Hạnh Phúc – Ticket To Happiness', set='24', textGroup='ticket', background='#f4efe4', canvas=CP, external=True)
+# #25 Nhật Ký After Hours – Nơ Bạc (gốc: ảnh khung dải "AFTER hours" chủ app gửi 12/11/2026). PNG: scripts/make-frame-after-hours.js (external).
+add(id='C-after-hours', mode='C', name='After Hours – Nơ Bạc', set='25', textGroup='after-hours', background='#f1e9da', canvas=CP, external=True)
 
 
 # ================================================================ #20 Polaroid giấy cũ "i love you <3"
