@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Youngbooth · Khung TrueLove (Wedding)</title>
+<!-- Font giống hệt app (Great Vibes, Be Vietnam Pro, YB Serif…) để bản xuất khớp bản in thật -->
+<link rel="stylesheet" href="../../renderer/fonts/fonts.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <!-- ======= SÂN KHẤU: tờ 4×6 (1200×1800) = 2 dải 2×6 giống nhau, cắt ở x=600 ======= -->
+  <section class="stage-wrap" id="stage-wrap">
+    <div class="sheet" id="sheet">
+      <div class="strip" data-strip="0"></div>
+      <div class="strip" data-strip="1"></div>
+      <div class="cut-line" title="Đường cắt 2 inch (x = 600)"></div>
+    </div>
+    <div class="stage-hint">Chạm để chọn layer · kéo để di chuyển · kéo chấm góc để đổi kích thước · chạm lại vào ô ảnh đang chọn để thay ảnh</div>
+  </section>
+
+  <!-- ======= BẢNG ĐIỀU KHIỂN ======= -->
+  <aside class="panel">
+    <header class="panel-head">
+      <div>
+        <div class="eyebrow">Wedding · TrueLove</div>
+        <h1>Khung dải 3 ảnh</h1>
+      </div>
+      <span class="badge" id="ratio-badge">3:2 ✓</span>
+    </header>
+
+    <div class="group">
+      <h2>Chữ trên khung</h2>
+      <label class="field"><span>Tên cô dâu &amp; chú rể</span><input id="in-names" type="text" autocomplete="off"></label>
+      <label class="field"><span>Ngày cưới</span><input id="in-date" type="text" autocomplete="off" placeholder="02.08.2026"></label>
+    </div>
+
+    <div class="group">
+      <h2>Ảnh</h2>
+      <div class="btn-row">
+        <button class="btn" data-pick="0">Ảnh 1</button>
+        <button class="btn" data-pick="1">Ảnh 2</button>
+        <button class="btn" data-pick="2">Ảnh 3</button>
+      </div>
+      <input hidden type="file" id="file-photo" accept="image/*">
+    </div>
+
+    <div class="group">
+      <h2>Layer <small>(trên cùng ở đầu danh sách)</small></h2>
+      <ul class="layers" id="layers"></ul>
+      <div class="btn-row">
+        <button class="btn ghost" id="btn-add-png">+ Thêm PNG</button>
+        <button class="btn ghost" id="btn-load-assets" title="Chọn thư mục assets — dùng khi mở file trực tiếp không qua Live Server">Nạp thư mục assets</button>
+      </div>
+      <input hidden type="file" id="file-png" accept="image/png">
+      <input hidden type="file" id="file-assets" webkitdirectory multiple>
+    </div>
+
+    <div class="group" id="inspector">
+      <h2>Thuộc tính <small id="insp-name">— chưa chọn layer</small></h2>
+      <div class="grid4">
+        <label class="field sm"><span>X</span><input type="number" data-k="x"></label>
+        <label class="field sm"><span>Y</span><input type="number" data-k="y"></label>
+        <label class="field sm"><span>Rộng</span><input type="number" data-k="w"></label>
+        <label class="field sm"><span>Cao</span><input type="number" data-k="h"></label>
+        <label class="field sm"><span>Xoay °</span><input type="number" data-k="rot" step="1"></label>
+        <label class="field sm"><span>Mờ %</span><input type="number" data-k="opacity" min="0" max="100"></label>
+        <label class="field sm"><span>Cỡ chữ</span><input type="number" data-k="size"></label>
+        <label class="field sm"><span>Màu</span><input type="color" data-k="color"></label>
+      </div>
+      <div class="btn-row">
+        <button class="btn ghost" data-act="up">Lên</button>
+        <button class="btn ghost" data-act="down">Xuống</button>
+        <button class="btn ghost" data-act="flip">Lật ngang</button>
+        <button class="btn ghost danger" data-act="del">Xoá</button>
+      </div>
+      <p class="note" id="insp-note"></p>
+    </div>
+
+    <div class="group">
+      <h2>Xuất</h2>
+      <button class="btn primary big" id="btn-export-print">Xuất PNG bản in (1200×1800)</button>
+      <button class="btn big" id="btn-export-app">Xuất bộ khung cho app</button>
+      <p class="note">Bộ khung cho app = overlay PNG (ô ảnh trong suốt) + thumb 300×450 + khối JSON dán vào
+        <code>C:\YoungBooth-Frames\flows\wedding\frames.json</code>. Tên, ngày, logo, QR do app tự vẽ nên không nằm trong overlay.</p>
+      <div class="btn-row">
+        <button class="btn ghost" id="btn-save">Lưu bố cục</button>
+        <button class="btn ghost" id="btn-open">Mở bố cục</button>
+        <button class="btn ghost danger" id="btn-reset">Đặt lại</button>
+      </div>
+      <input hidden type="file" id="file-layout" accept="application/json,.json">
+    </div>
+    <div class="toast" id="toast" role="status"></div>
+  </aside>
+</div>
+<script src="script.js"></script>
+</body>
+</html>

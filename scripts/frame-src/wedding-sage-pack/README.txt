@@ -1,0 +1,1 @@
+Editable SVG vector pack for Youngbooth botanical sage wedding. Open SVGs in Illustrator, Inkscape, Figma or browser. two_strip_frames.svg is the layout reference; assets folder contains separate flower/leaf/flourish SVG elements. Stylized interpretation, not pixel-perfect tracing.
