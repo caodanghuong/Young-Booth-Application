@@ -72,6 +72,14 @@ node scripts/cleanup-cloudinary.js --days 2 --folder young-booth
 
 > Giữ `cleanup.bat` an toàn vì có chứa API Secret (không đưa lên git/chia sẻ).
 
+## Album cưới (luồng Wedding)
+⚙️ Cài đặt → Luồng chụp → Wedding → nhập tên cô dâu & chú rể + ngày cưới → **Bắt đầu lưu album**. Từ đó mỗi lần in được đếm (lần in, số tờ) và ảnh in được đẩy lên Cloudinary:
+- thư mục `young-booth-wedding/wd-<tên>-<yyyymmdd>/`, tag `yb-wedding` + tag mã album;
+- Gallery hiện mục **Album cưới** ở trang chủ, mỗi đám cưới 1 thẻ → trang `#/w/<mã album>`.
+
+Bấm **End** (bấm 2 lần) → ngừng đếm, ngừng đẩy ảnh. Mất mạng lúc in → ảnh nằm trong `captures/wedding/<mã>/` và tự đẩy lại mỗi phút.
+Album cưới nằm **ngoài** `young-booth/` nên script dọn ảnh ở trên (`--folder young-booth`) **không** xoá. Muốn xoá album cũ: chạy script với `--folder young-booth-wedding/<mã album>`.
+
 ## Khi data lớn → chuyển sang lưu trữ rẻ hơn
 App tách sẵn `gallery.provider`. Khi gần chạm giới hạn Cloudinary, chuyển sang **DigitalOcean Spaces** (~$5/250GB) hoặc **Backblaze B2** (~$6/TB): đổi `provider: 'custom'` + trỏ tới endpoint upload nhỏ — không phải làm lại app.
 

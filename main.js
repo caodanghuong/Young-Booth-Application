@@ -17,7 +17,7 @@ const GALLERY = (CFG && CFG.gallery) || {};
 let SHARE_PUBLIC = GALLERY.publicDefault !== false;
 
 /** Upload a saved capture to the online gallery. Returns a public URL or null. */
-async function uploadToGallery(filePath, filename, kind, tagsOverride, folderOverride) {
+async function uploadToGallery(filePath, filename, kind, tagsOverride, folderOverride, extra) {
   if (!GALLERY.enabled) return null;
   const buf = fs.readFileSync(filePath);
   const isGif = kind === 'gif' || filename.toLowerCase().endsWith('.gif');
@@ -37,6 +37,8 @@ async function uploadToGallery(filePath, filename, kind, tagsOverride, folderOve
     let tags = tagsOverride;
     if (tags == null) tags = SHARE_PUBLIC ? [(c.tags || 'young-booth')] : [];
     if (tags && tags.length) form.append('tags', tags.join(','));
+    // extra = tham số upload thêm (vd public_id, context của album cưới) — preset unsigned cho phép 2 tham số này.
+    Object.entries(extra || {}).forEach(([k, v]) => { if (v != null && v !== '') form.append(k, String(v)); });
     const resp = await fetch(`https://api.cloudinary.com/v1_1/${c.cloudName}/${isMp4 ? 'video' : 'image'}/upload`, {
       method: 'POST',
       body: form,
@@ -501,6 +503,108 @@ ipcMain.handle('booth:galleryPush', async (_evt, { dataUrl, kind }) => {
     const url = await uploadToGallery(filePath, filename, isGif ? 'gif' : 'photo');
     return { ok: !!url, url: url || null };
   } catch (e) { return { ok: false, reason: e.message }; }
+});
+
+// ================= ALBUM CƯỚI TRÊN GALLERY (luồng Wedding) =================
+// Admin bấm "Bắt đầu" trong Cài đặt → Luồng chụp → từ đó MỖI LẦN IN ở luồng Wedding được đếm, và ảnh đã in
+// được đẩy lên Cloudinary vào thư mục riêng của đám cưới. Bấm "End" → ngừng đếm, ngừng đẩy ảnh.
+// Trang Gallery đọc ảnh theo tag: WD_TAG (mọi album cưới, để liệt kê thư mục) + mã album (ảnh của 1 đám cưới).
+// Thư mục Cloudinary nằm NGOÀI "young-booth/" để script dọn ảnh 3 ngày (cleanup-cloudinary.js) không xoá album cưới.
+// Trạng thái lưu trong booth-settings.json (weddingAlbum) → tắt mở app giữa tiệc vẫn giữ số đếm.
+const WD_TAG = 'yb-wedding';
+const WD_FOLDER = 'young-booth-wedding';
+const WD_DIR = () => path.join(CAPTURES_DIR, 'wedding');
+const todayIso = () => { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+// "Lan & Nam" + 2026-12-20 → "wd-lan-nam-20261220" (bỏ dấu tiếng Việt, đ → d).
+function weddingKey(title, date) {
+  const slug = String(title || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'dam-cuoi';
+  return `wd-${slug}-${date.replace(/-/g, '')}`;
+}
+const wdCtx = (v) => String(v || '').replace(/([|=\\])/g, '\\$1');   // context Cloudinary: thoát | = \
+function wdPublic(s) {
+  const a = s.weddingAlbum;
+  const base = ((CFG.galleryQR && CFG.galleryQR.galleryBase) || '').replace(/#.*$/, '');
+  const pending = (s.weddingPending || []).length;
+  return a && a.key ? Object.assign({}, a, { pending, url: base ? base + '#/w/' + a.key : '' }) : { active: false, pending };
+}
+// Đẩy 1 ảnh đã lưu trên máy vào album. Trả về true nếu lên được cloud.
+async function wdUpload(item) {
+  const fp = path.join(WD_DIR(), item.key, item.file);
+  if (!fs.existsSync(fp)) return true;   // file đã mất → bỏ khỏi hàng chờ
+  const pid = item.file.replace(/\.[a-z0-9]+$/i, '');
+  const url = await uploadToGallery(fp, item.file, 'photo', [WD_TAG, item.key], `${WD_FOLDER}/${item.key}`,
+    { public_id: pid, context: `alb=${wdCtx(item.title)}|date=${wdCtx(item.date)}|key=${item.key}` });
+  return !!url;
+}
+// Ghi cài đặt KHÔNG báo giao diện (đếm in xảy ra liên tục, không cần dựng lại màn hình).
+const wdWrite = (fn) => { const s = getSettings(); fn(s); return settingsStore.write(SETTINGS_PATH, s); };
+let _wdFlushing = false;
+// Đẩy lại các ảnh chờ (mất mạng lúc in). Chạy ngầm, 1 luồng tại một thời điểm.
+async function wdFlush() {
+  if (_wdFlushing || !GALLERY.enabled) return;
+  _wdFlushing = true;
+  try {
+    for (const item of (getSettings().weddingPending || []).slice()) {
+      let ok = false;
+      try { ok = await wdUpload(item); } catch (e) { console.warn('[wedding] upload lỗi:', e.message); }
+      if (!ok) break;   // vẫn mất mạng → để lần sau
+      wdWrite((s) => {
+        s.weddingPending = (s.weddingPending || []).filter((x) => x.file !== item.file);
+        if (s.weddingAlbum && s.weddingAlbum.key === item.key) s.weddingAlbum.uploaded = (s.weddingAlbum.uploaded || 0) + 1;
+      });
+    }
+  } finally { _wdFlushing = false; }
+}
+setInterval(() => { if ((getSettings().weddingPending || []).length) wdFlush(); }, 60000);
+
+// action: 'get' | 'start' (title = tên cô dâu & chú rể, date = 'YYYY-MM-DD' hoặc trống = hôm nay) | 'end'
+ipcMain.handle('booth:weddingAlbum', async (_evt, { action, title, date } = {}) => {
+  if (action === 'start') {
+    const t = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!t) return { ok: false, reason: 'Chưa nhập tên cô dâu & chú rể.' };
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? String(date) : todayIso();
+    const key = weddingKey(t, d);
+    const s = getSettings();
+    // Cùng cô dâu chú rể + cùng ngày (vd lỡ bấm End) → mở lại đúng thư mục cũ, cộng tiếp số đếm.
+    const keep = s.weddingAlbum && s.weddingAlbum.key === key ? s.weddingAlbum : {};
+    s.weddingAlbum = { key, title: t, date: d, active: true, startedAt: keep.startedAt || new Date().toISOString(), endedAt: '',
+      prints: keep.prints || 0, sheets: keep.sheets || 0, uploaded: keep.uploaded || 0 };
+    return { ok: true, album: wdPublic(saveSettings(s)) };
+  }
+  if (action === 'end') {
+    const s = getSettings();
+    if (s.weddingAlbum && s.weddingAlbum.active) { s.weddingAlbum.active = false; s.weddingAlbum.endedAt = new Date().toISOString(); }
+    const saved = saveSettings(s);
+    wdFlush();   // ảnh in trước khi End mà còn chờ mạng vẫn được đẩy nốt
+    return { ok: true, album: wdPublic(saved) };
+  }
+  if ((getSettings().weddingPending || []).length) wdFlush();
+  return { ok: true, album: wdPublic(getSettings()) };
+});
+
+// Gọi sau MỖI lần in thành công ở luồng Wedding. Album chưa bắt đầu / đã End → bỏ qua.
+// dataUrl = ảnh đã in (chỉ gửi 1 lần cho mỗi tấm; in lại cùng tấm → dataUrl trống, chỉ đếm).
+ipcMain.handle('booth:weddingPrint', async (_evt, { dataUrl, copies } = {}) => {
+  const cur = getSettings().weddingAlbum;
+  if (!cur || !cur.active) return { ok: false, reason: 'inactive' };
+  const n = Math.max(1, Math.min(20, Number(copies) || 1));
+  let item = null;
+  if (dataUrl && /^data:image\/(png|jpeg)/.test(dataUrl)) {
+    const dir = path.join(WD_DIR(), cur.key);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const ext = /^data:image\/jpeg/.test(dataUrl) ? 'jpg' : 'png';
+    const file = `${cur.key}__${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+    fs.writeFileSync(path.join(dir, file), Buffer.from(dataUrl.replace(/^data:[^;]+;base64,/, ''), 'base64'));
+    item = { key: cur.key, title: cur.title, date: cur.date, file };
+  }
+  const saved = wdWrite((s) => {
+    s.weddingAlbum.prints = (s.weddingAlbum.prints || 0) + 1;
+    s.weddingAlbum.sheets = (s.weddingAlbum.sheets || 0) + n;
+    if (item) s.weddingPending = (s.weddingPending || []).concat(item);
+  });
+  if (item) wdFlush();
+  return { ok: true, album: wdPublic(saved) };
 });
 
 /**

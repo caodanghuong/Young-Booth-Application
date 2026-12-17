@@ -709,6 +709,23 @@ body.event-yb .home-showcase, body.event-mode .home-showcase { display: none; }
 .flow-preview .chips span.def { border-color: var(--lav); color: var(--lav-deep); }
 .flow-preview small { color: var(--sub); }
 .ev-warn { white-space: pre-line; }
+/* Album cưới trên Gallery (Cài đặt → Luồng chụp → Wedding) */
+.wd-album { padding: calc(var(--u) * 1) calc(var(--u) * 1.1); border-radius: calc(var(--u) * 1); border: 1px solid var(--line); background: #fff; }
+.wd-album.on { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok) inset; background: #F3FBF7; }
+.wd-album .wd-head { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--u) * 1); }
+.wd-album .wd-head b { font-weight: 800; }
+.wd-album .wd-dot { display: inline-block; width: calc(var(--u) * .8); height: calc(var(--u) * .8); border-radius: 50%; background: #C9C2D6; margin-right: calc(var(--u) * .5); vertical-align: middle; }
+.wd-album.on .wd-dot { background: var(--ok); }
+.wd-album .wd-stats { display: flex; gap: calc(var(--u) * 1.6); flex-wrap: wrap; margin-top: calc(var(--u) * .4); }
+.wd-album .wd-stats span { font-size: calc(var(--u) * 1); color: var(--sub); }
+.wd-album .wd-stats b { display: block; font-size: calc(var(--u) * 2.2); font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.wd-album .mk { height: calc(var(--u) * 3.4); padding: 0 calc(var(--u) * 1.4); border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--ink);
+  font-size: calc(var(--u) * 1.05); font-weight: 800; cursor: pointer; white-space: nowrap; flex: none; }
+.wd-album .mk.go { background: var(--ok); border-color: var(--ok); color: #fff; }
+.wd-album .mk.end { border-color: var(--danger); color: var(--danger); }
+.wd-album .mk.end.arm { background: var(--danger); color: #fff; }
+.wd-album .mk:disabled { opacity: .5; cursor: default; }
+.wd-album .wd-url { font-size: calc(var(--u) * .95); color: var(--sub); word-break: break-all; }
 .occ-card .ill svg { width: 1em; height: 1em; }
 
 /* Mở app: ẩn nội dung màn chờ cho tới khi đọc xong luồng admin chọn (không nháy giao diện Normal) */

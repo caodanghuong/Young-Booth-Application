@@ -50,6 +50,10 @@ contextBridge.exposeInMainWorld('booth', {
   setPublic: (v) => ipcRenderer.invoke('booth:setPublic', { v }),
   /** Make a QR code dataURL for a text/URL. */
   makeQR: (text) => ipcRenderer.invoke('booth:makeQR', { text }),
+  /** Album cưới trên Gallery: action 'get' | 'start' (title, date) | 'end' → { ok, album }. */
+  weddingAlbum: (action, title, date) => ipcRenderer.invoke('booth:weddingAlbum', { action, title, date }),
+  /** Báo 1 lần in ở luồng Wedding (đếm + đẩy ảnh vào album nếu đang bật). dataUrl trống = in lại tấm cũ. */
+  weddingPrint: (dataUrl, copies) => ipcRenderer.invoke('booth:weddingPrint', { dataUrl, copies }),
   /** Push a whole session (photo+gif+boomerang) tagged by session id. */
   pushSession: (sessionId, files, isPublic, eventId) => ipcRenderer.invoke('booth:pushSession', { sessionId, files, isPublic, eventId }),
 

@@ -3054,6 +3054,14 @@ async function doPrint(copiesWanted) {
     return res;
   }
   state.printCount = (state.printCount || 0) + (copiesWanted || defaultCopies());   // giới hạn sự kiện tính theo số bản
+  // Luồng Wedding: đếm lần in + đẩy ảnh đã in vào album cưới trên Gallery (main tự bỏ qua nếu admin chưa Bắt đầu / đã End).
+  // Mỗi tấm chỉ gửi ảnh 1 lần — in lại cùng tấm chỉ cộng số đếm.
+  if (state.flowId === 'wedding' && window.booth.weddingPrint && state.lastOutput.kind !== 'video') {
+    const out = state.lastOutput, first = state.wdSentOutput !== out;
+    state.wdSentOutput = out;
+    window.booth.weddingPrint(first ? out.dataUrl : null, copiesWanted || defaultCopies())
+      .catch((e) => console.warn('[wedding] đếm in lỗi:', e && e.message));
+  }
   // Đẩy TRỌN LƯỢT (ảnh + GIF + Boomerang) lên cloud theo mã lượt → QR trên ảnh
   // truy cập được 3 ngày. Chạy ngầm, không chặn in.
   pushSessionOnce();
@@ -3228,9 +3236,9 @@ async function buildFlowFields() {
   // Mỗi lúc chỉ chạy 1 luồng: luồng đang chọn = luồng mặc định. names = tên admin nhập cho từng luồng.
   FS = { def: c.def, evId: c.activeEventId, names: { birthday: flowTitleName('birthday'), wedding: flowTitleName('wedding'), students: flowTitleName('students') }, dates: { wedding: flowDate('wedding') }, photoid: photoIdCfg() };
   const dtIn = $('#set-flow-date');
-  if (dtIn) dtIn.oninput = () => { FS.dates.wedding = dtIn.value; };
+  if (dtIn) dtIn.oninput = () => { FS.dates.wedding = dtIn.value; renderWeddingAlbum(false); };
   const nm = $('#set-flow-name');
-  if (nm) nm.oninput = () => { if (FLOW_COPY[FS.def] && FLOW_COPY[FS.def].nameLabel) FS.names[FS.def] = nm.value; };
+  if (nm) nm.oninput = () => { if (FLOW_COPY[FS.def] && FLOW_COPY[FS.def].nameLabel) FS.names[FS.def] = nm.value; renderWeddingAlbum(false); };
   const evs = (state.settings && state.settings.events) || [];
   const sel = $('#set-ev-id');
   sel.innerHTML = '<option value="">— chọn sự kiện —</option>' +
@@ -3270,6 +3278,7 @@ function renderFlowFields() {
   const evRow = $('#flow-ev-row');
   if (evRow) evRow.style.display = FS.def === 'event' ? '' : 'none';
   renderPhotoIdFields();
+  renderWeddingAlbum(true);
   const label = (id) => FLOW_DEFS.find((x) => x.id === id).label;
   $('#flow-preview').innerHTML = `<b>Khách sẽ thấy: Màn chờ → vào thẳng luồng ${esc(label(FS.def))}</b>` +
     `<small>Chỉ hiện khung của luồng ${esc(label(FS.def))}, không hiện khung của luồng khác.</small>`;
@@ -3284,6 +3293,67 @@ function renderFlowFields() {
   }
   $('#ev-warn').textContent = warns.join('\n');
   $('#ev-warn').style.display = warns.length ? '' : 'none';
+}
+// Album cưới trên Gallery (chỉ luồng Wedding): "Bắt đầu" → mọi lần in từ giờ được đếm và ảnh in lên thư mục
+// <tên cô dâu chú rể + ngày cưới> trên trang Gallery; "End" (bấm 2 lần) → ngừng. Tên/ngày lấy từ 2 ô ngay trên.
+// refetch = hỏi main số đếm mới nhất (số đếm tăng ở main sau mỗi lần in).
+let _wdTimer = null;
+async function renderWeddingAlbum(refetch) {
+  const row = $('#flow-wd-row');
+  if (!row) return;
+  const show = !!(FS && FS.def === 'wedding' && window.booth.weddingAlbum);
+  row.style.display = show ? '' : 'none';
+  clearTimeout(_wdTimer);
+  if (!show) return;
+  if (refetch || !FS.wd) { try { const r = await window.booth.weddingAlbum('get'); FS.wd = (r && r.album) || { active: false }; } catch (_e) { FS.wd = FS.wd || { active: false }; } }
+  const a = FS.wd, on = !!a.active;
+  const nameNow = String(FS.names.wedding || '').replace(/\s+/g, ' ').trim();
+  const dateTxt = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? iso.split('-').reverse().join('/') : 'hôm nay');
+  const stat = (n, t) => `<span><b>${n || 0}</b>${t}</span>`;
+  row.classList.toggle('on', on);
+  let h = `<div class="wd-head"><span><i class="wd-dot"></i><b>Album cưới trên Gallery</b> · ${on ? 'ĐANG LƯU' : 'đang tắt'}</span>` +
+    (on ? '<button type="button" class="mk end" id="wd-end">End</button>'
+        : `<button type="button" class="mk go" id="wd-start"${nameNow ? '' : ' disabled'}>Bắt đầu lưu album</button>`) + '</div>';
+  if (on) {
+    h += `<span class="cam-note">Thư mục: <b>${esc(a.title)} · ${esc(dateTxt(a.date))}</b></span>` +
+      `<div class="wd-stats">${stat(a.prints, 'lần in')}${stat(a.sheets, 'tờ đã in')}${stat(a.uploaded, 'ảnh đã lên Gallery')}` +
+      (a.pending ? stat(a.pending, 'ảnh chờ mạng') : '') + '</div>' +
+      (a.url ? `<span class="wd-url">${esc(a.url)}</span>` : '');
+    if (nameNow && nameNow !== a.title) h += '<p class="ev-warn">Tên đang nhập khác tên của album đang lưu. Muốn tạo thư mục mới: bấm End rồi Bắt đầu lại.</p>';
+  } else {
+    h += `<span class="cam-note">${nameNow
+      ? `Bấm Bắt đầu → mọi lần in ở luồng Wedding được đếm và ảnh in được lưu vào thư mục <b>${esc(nameNow)} · ${esc(dateTxt(FS.dates.wedding))}</b> trên Gallery. Hết tiệc bấm End.`
+      : 'Nhập tên cô dâu &amp; chú rể ở ô trên để bật album.'}</span>`;
+    if (a.key && a.prints) h += `<span class="cam-note">Album gần nhất: ${esc(a.title)} · ${esc(dateTxt(a.date))} — ${a.prints} lần in, ${a.uploaded || 0} ảnh trên Gallery${a.pending ? `, ${a.pending} ảnh chờ mạng` : ''}.</span>`;
+  }
+  row.innerHTML = h;
+  const st = $('#wd-start'), en = $('#wd-end');
+  if (st) st.onclick = async () => {
+    st.disabled = true;
+    saveFlowFields();   // lưu luôn tên + ngày cho khung in trùng với tên thư mục
+    try {
+      const r = await window.booth.weddingAlbum('start', nameNow, FS.dates.wedding || '');
+      if (r && r.ok) FS.wd = r.album; else alert((r && r.reason) || 'Không bật được album.');
+    } catch (e) { alert('Không bật được album: ' + e.message); }
+    renderWeddingAlbum(false);
+  };
+  if (en) en.onclick = async () => {
+    if (!en.classList.contains('arm')) {   // bấm lần 1: hỏi lại ngay trên nút (tránh chạm nhầm giữa tiệc)
+      en.classList.add('arm'); en.textContent = 'Bấm lần nữa để kết thúc';
+      setTimeout(() => { if (en.isConnected) { en.classList.remove('arm'); en.textContent = 'End'; } }, 4000);
+      return;
+    }
+    en.disabled = true;
+    try { const r = await window.booth.weddingAlbum('end'); if (r && r.ok) FS.wd = r.album; } catch (e) { alert('Không kết thúc được: ' + e.message); }
+    renderWeddingAlbum(false);
+  };
+  // Đang mở Cài đặt → cập nhật số đếm / số ảnh đã lên mỗi 5 giây.
+  const tick = () => {
+    if (!row.isConnected || !row.offsetParent) return;
+    if (row.querySelector('.mk.arm')) { _wdTimer = setTimeout(tick, 1500); return; }   // đang chờ bấm End lần 2 → đừng vẽ lại
+    renderWeddingAlbum(true);
+  };
+  _wdTimer = setTimeout(tick, 5000);
 }
 // Luồng PhotoID: bật/tắt kiểu Nam / Nữ và nền Trắng / Xanh. Không cho tắt lựa chọn cuối cùng của một nhóm.
 function renderPhotoIdFields() {
