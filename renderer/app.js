@@ -1804,6 +1804,7 @@ function setFlow(obj, id) {
   state.flow = obj; state.flowId = id;
   applyEventTheme(obj);
   document.body.classList.toggle('flow-wedding', isWeddingFlow(id));
+  document.body.classList.toggle('flow-wedding2', id === 'wedding2');   // dấu "W2" mờ góc trái dưới màn chờ (chỉ nhân viên để ý)
   document.body.classList.toggle('flow-photoid', id === 'photoid');   // ô ảnh chụp / chọn ảnh dọc 2:3   // màn chờ Wedding giao diện đỏ đô nhạt riêng
   const cached = state.thumbCache[id];
   state.modeThumbs = cached ? cached.thumbs : {}; state.flowFan = cached ? cached.fan : null;
@@ -3286,7 +3287,7 @@ function renderFlowFields() {
   const copy = FLOW_COPY[FS.def] || {}, nmRow = $('#flow-name-row'), nm = $('#set-flow-name');
   if (nmRow) nmRow.style.display = copy.nameLabel ? '' : 'none';
   if (copy.nameLabel && nm) {
-    $('#flow-name-label').textContent = copy.nameLabel + ' (luồng ' + FLOW_DEFS.find((x) => x.id === FS.def).label + ')';
+    $('#flow-name-label').textContent = copy.nameLabel + ' (luồng ' + FLOW_DEFS.find((x) => x.id === FS.def).name + ')';   // tên nội bộ (Wedding 2), không phải tên khách thấy
     nm.placeholder = copy.namePh || '';
     nm.value = FS.names[FS.def] || '';
   }
@@ -3298,8 +3299,9 @@ function renderFlowFields() {
   renderPhotoIdFields();
   renderFlowAlbum(true);
   const label = (id) => FLOW_DEFS.find((x) => x.id === id).label;
-  $('#flow-preview').innerHTML = `<b>Khách sẽ thấy: Màn chờ → vào thẳng luồng ${esc(label(FS.def))}</b>` +
-    `<small>Chỉ hiện khung của luồng ${esc(label(FS.def))}, không hiện khung của luồng khác.</small>`;
+  const fd = FLOW_DEFS.find((x) => x.id === FS.def), fname = fd.name + (fd.name !== fd.label ? ` (khách thấy là "${fd.label}")` : '');
+  $('#flow-preview').innerHTML = `<b>Khách sẽ thấy: Màn chờ → vào thẳng luồng ${esc(fname)}</b>` +
+    `<small>Chỉ hiện khung của luồng ${esc(fd.name)}, không hiện khung của luồng khác.</small>`;
   // Cảnh báo: luồng chưa có khung / hồ sơ sự kiện chưa chạy được
   const warns = [];
   if (FS.def !== 'event' && FS.def !== 'normal' && flowFrameCount(FS.def) === 0)

@@ -733,3 +733,7 @@ body.event-yb .home-showcase, body.event-mode .home-showcase { display: none; }
 
 /* Mở app: ẩn nội dung màn chờ cho tới khi đọc xong luồng admin chọn (không nháy giao diện Normal) */
 body.flow-loading .home-copy, body.flow-loading .home-prints, body.flow-loading .home-showcase { visibility: hidden; }
+
+/* Dấu "W2": nhân viên biết đang chạy luồng Wedding 2 (khách vẫn thấy "Wedding") — nhỏ, mờ, góc trái dưới màn chờ */
+.flow-mark { display: none; position: absolute; left: 14px; bottom: 10px; z-index: 50; pointer-events: none; font-size: 13px; font-weight: 600; letter-spacing: .06em; color: #000; opacity: .22; }
+body.flow-wedding2 .flow-mark { display: block; }
