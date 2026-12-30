@@ -430,7 +430,7 @@ const BOOTH_CONFIG = {
       { id: 'bright',   name: 'Trắng sáng' },
       { id: 'warm',     name: 'Ấm' },
       { id: 'film',     name: 'Film' },
-      { id: 'bw',       name: 'Đen trắng', notIn: ['wedding', 'event'] },
+      { id: 'bw',       name: 'Đen trắng', notIn: ['wedding', 'wedding2', 'event'] },
     ],
     presets: {
       original: {},
@@ -439,10 +439,16 @@ const BOOTH_CONFIG = {
       film:   { contrast: 14, saturation: -22, blackPoint: 12, warmth: 6, tint: -4, vignette: 12 },
       bw:     { saturation: -100, contrast: 10, brightness: 4 },
     },
-    smoothDefault: { normal: 1, birthday: 1, event: 1, wedding: 2, students: 1 },   // mịn da mặc định: 0 Tắt · 1 Nhẹ · 2 Vừa
+    smoothDefault: { normal: 1, birthday: 1, event: 1, wedding: 2, wedding2: 2, students: 1 },   // mịn da mặc định: 0 Tắt · 1 Nhẹ · 2 Vừa
+    // bộ lọc khách thấy được chọn sẵn đầu mỗi lượt (luồng không có ở đây = Gốc). Nhân viên đổi ở Cài đặt → Màu ảnh (chủ app 30/12/2026)
+    defaultFilter: { wedding2: 'film' },
     previewMaxDim: 1600,   // cạnh dài của bản dùng để XEM TRƯỚC (bản in luôn xử lý trên ảnh gốc)
   },
   printReturnSeconds: 60,  // màn In: in xong → tự về màn chờ sau N giây (spec 4.6: 30–60)
+  printMoreGapSeconds: 3,
+  // Luồng cưới (Wedding, Wedding 2 — chủ app 28/12/2026): in nhiều bản thì gửi TỪNG BẢN MỘT, chống quá tải máy in:
+  // gửi 1 bản → chờ printSeconds (thời gian máy in ra 1 tờ) → nghỉ thêm restSeconds → gửi bản tiếp. Nút In thêm cũng khoá đủ chừng đó.
+  weddingSeqPrint: { printSeconds: 5, restSeconds: 3 },  // màn In: nút "In thêm 1 bản" khoá N giây sau mỗi lần in (chủ app 28/12/2026)
   maxCopies: 10,           // màn Trang trí: số bản in khách chọn được tối đa (mặc định 1, bấm + / −)
 
   // Kiểu chụp.

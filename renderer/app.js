@@ -705,7 +705,7 @@ function resetSession() {
   state.frameId = null; state.framePreviews = {}; state.stickers = []; state.stickerSel = null; state.decorTab = null;
   state.printCount = 0; state.lastOutput = null; state.pushedOutput = null;
   state.copies = 1; state.zoom = {}; state.zoomSlot = -1;   // số bản in (mặc định 1) · độ phóng từng ảnh theo thứ tự đã chọn
-  state.filter = decorFilters()[0]; state.adj = defaultAdj();   // bộ lọc Gốc + Sáng/Ấm 0 + mịn da mặc định của luồng
+  state.filter = defaultDecorFilter(); state.adj = defaultAdj();   // bộ lọc mặc định của luồng (thường là Gốc) + Sáng/Ấm 0 + mịn da mặc định
   // Mã LƯỢT chụp + link QR (động): có ngay từ đầu lượt để bản xem trước / bản in vẽ đúng QR.
   const q = CFG.galleryQR || {};
   state.sessionId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -1184,14 +1184,20 @@ function resampleHQ(src, sx, sy, sw, sh, W, H) {
    ảnh gốc → mịn da → Màu chuẩn của luồng → Bộ lọc khách chọn → Sáng/Ấm của khách → ảnh xuất.
    Cấu hình: CFG.color (giá trị gốc) + state.settings.color[luồng] (nhân viên chỉnh ở ⚙️ Cài đặt → Màu ảnh).
    state.filter = chip bộ lọc đang chọn { id, name } · state.adj = { b: Sáng −50…50, w: Ấm −50…50, m: Mịn da 0|1|2 }. */
-const COLOR_FLOWS = ['normal', 'birthday', 'event', 'wedding', 'students'];
+const COLOR_FLOWS = ['normal', 'birthday', 'event', 'wedding', 'wedding2', 'students'];
 const colorFlowId = () => (COLOR_FLOWS.includes(state.flowId) ? state.flowId : 'normal');
 function colorCfg(flow = colorFlowId(), settings = state.settings) {
   const C = CFG.color || {}, saved = ((settings && settings.color) || {})[flow] || {};
   const filters = {};
   Object.keys(C.presets || {}).forEach((id) => { filters[id] = (saved.filters && saved.filters[id]) || C.presets[id] || {}; });
   const sd = saved.smoothDefault != null ? saved.smoothDefault : ((C.smoothDefault || {})[flow]);
-  return { base: saved.base || {}, filters, smoothDefault: Math.max(0, Math.min(2, sd == null ? 1 : +sd || 0)) };
+  const df = saved.defaultFilter || (C.defaultFilter || {})[flow] || 'original';
+  return { base: saved.base || {}, filters, smoothDefault: Math.max(0, Math.min(2, sd == null ? 1 : +sd || 0)), defaultFilter: df };
+}
+// Bộ lọc chọn sẵn đầu lượt: theo Cài đặt → Màu ảnh (hoặc config.js); bộ lọc đó không có ở luồng này → Gốc.
+function defaultDecorFilter() {
+  const list = decorFilters(), id = colorCfg().defaultFilter;
+  return list.find((f) => f.id === id) || list[0];
 }
 const defaultAdj = () => ({ b: 0, w: 0, m: colorCfg().smoothDefault });
 // Kiểu màu đang áp: 3 lớp chỉnh + mức mịn da. key = dấu vân tay để biết khi nào phải dựng lại ảnh.
@@ -1521,7 +1527,9 @@ function getFrameById(id) {
   id = frameAlias(id);
   if (!id) return null;
   for (const m of CFG.modes) { const f = (Array.isArray(m.frames) ? m.frames : []).find((x) => x.id === id); if (f) return f; }
-  const f = (CFG.eventFrames || []).find((x) => x.id === id)
+  // khung riêng của luồng đang chạy đứng trước (Wedding 2 có thể chép khung Wedding giữ nguyên id rồi sửa)
+  const own = ((CFG.flowFrames || {})[state.flowId] || []).find((x) => x.id === id);
+  const f = own || (CFG.eventFrames || []).find((x) => x.id === id)
     || Object.values(CFG.flowFrames || {}).reduce((hit, list) => hit || list.find((x) => x.id === id), null);
   if (!f) console.warn('[khung] không có khung', id);
   return f || null;
@@ -1635,6 +1643,10 @@ const FLOW_DEFS = [
   { id: 'birthday', name: 'Birthday', label: 'Sinh nhật', desc: 'Khung riêng cho tiệc sinh nhật', icon: 'i-cake' },
   { id: 'event', name: 'Event', label: 'Sự kiện', desc: 'Khung riêng của sự kiện', icon: 'i-star' },
   { id: 'wedding', name: 'Wedding', label: 'Wedding', desc: 'Khung riêng cho tiệc cưới', icon: 'i-rings' },
+  // Wedding 2 (chủ app 28/12/2026): bản sao luồng Wedding để chủ app cập nhật khung liên tục và chạy riêng.
+  // Cấu hình y hệt Wedding (tên/ngày cưới riêng, màn chờ cưới, chữ thương hiệu góc, album Gallery, sticker, màu).
+  // Khung: C:\YoungBooth-Frames\flows\wedding2\frames.json. Ảnh màn chờ: home\wedding2.png|jpg (chưa có → dùng home\wedding.*).
+  { id: 'wedding2', name: 'Wedding 2', label: 'Wedding', desc: 'Khung cưới riêng (bản cập nhật liên tục)', icon: 'i-rings' },
   { id: 'students', name: 'Students', label: 'Students', desc: 'Khung riêng cho học sinh, sinh viên', icon: 'i-grad' },
   { id: 'photoid', name: 'PhotoID', label: 'Ảnh thẻ', desc: 'Chụp ảnh thẻ Nam / Nữ, nền trắng hoặc xanh', icon: 'i-idcard' },
 ];
@@ -1656,7 +1668,10 @@ function photoIdCfg(settings = state.settings) {
   };
   return { genders: pick(PHOTO_ID.genders, c.genders), backgrounds: pick(PHOTO_ID.backgrounds, c.backgrounds) };
 }
-CFG.flowFrames = { birthday: [], wedding: [], students: [] };
+CFG.flowFrames = { birthday: [], wedding: [], wedding2: [], students: [] };
+// Các luồng kiểu Wedding: dùng chung mọi hành vi của luồng cưới (màn chờ, chữ tên/ngày, góc thương hiệu, album, sticker).
+const WEDDING_FLOWS = ['wedding', 'wedding2'];
+function isWeddingFlow(id = state.flowId) { return WEDDING_FLOWS.includes(id); }
 // Máy chưa từng lưu flows → suy từ eventMode cũ (đang bật sự kiện = chỉ chạy sự kiện, giữ đúng hành vi trước đây).
 // Mỗi lúc chỉ chạy 1 luồng = flows.default (admin chọn trong Cài đặt → Luồng chụp). Luồng này CỐ ĐỊNH cho tới khi
 // admin chọn luồng khác — không tự về Normal (không theo công tắc cũ, không theo lịch sự kiện).
@@ -1675,7 +1690,7 @@ function enabledFlows(settings = state.settings) {
   const def = c.def === 'event' && !activeEvent(settings) ? 'normal' : c.def;
   return [FLOW_DEFS.find((d) => d.id === def)];
 }
-const FLOWS_WITH_NORMAL_FRAMES = ['students', 'wedding'];   // luồng có thêm toàn bộ khung Normal sau khung riêng (Wedding: chủ app 25/11/2026 — TrueLove chỉ có 1 khung cưới)
+const FLOWS_WITH_NORMAL_FRAMES = ['students', 'wedding', 'wedding2'];   // luồng có thêm toàn bộ khung Normal sau khung riêng (Wedding: chủ app 25/11/2026 — TrueLove chỉ có 1 khung cưới)
 // Khung Normal xếp ĐẦU nhóm "Khung YoungBooth" (ngay sau khung riêng của trường) theo từng luồng — chủ app 15/11/2026.
 const FLOW_NORMAL_FIRST = {};
 // Kiểu chụp của luồng chỉ hiện ĐÚNG các khung Normal này (cùng khung riêng của trường). Khung vẫn còn ở luồng Normal.
@@ -1685,7 +1700,7 @@ const FLOW_NORMAL_ONLY = { students: { F: [] } };
 // khung Normal = "Khung YoungBooth". Luồng khác → null (không chia nhóm).
 function frameGroupLabel(f) {
   if (!state.flow || !FLOWS_WITH_NORMAL_FRAMES.includes(state.flowId) || !f) return null;
-  return f.flow === state.flowId ? (f.group || (state.flowId === 'wedding' ? 'Khung cưới' : 'Khung riêng')) : 'Khung YoungBooth';
+  return f.flow === state.flowId ? (f.group || (isWeddingFlow() ? 'Khung cưới' : 'Khung riêng')) : 'Khung YoungBooth';
 }
 const flowFramesOf = (id, modeId) => ((CFG.flowFrames || {})[id] || []).filter((f) => !modeId || f.mode === modeId);
 // Sinh nhật / Đám cưới: dựng "hồ sơ" từ khung riêng của luồng — cùng khuôn với hồ sơ sự kiện để dùng chung cách chọn khung,
@@ -1724,8 +1739,8 @@ function makeFlowObj(id, settings = state.settings) {
   });
   return { id, kind: 'flow', name: def.label, _modes: withFrames.length ? withFrames : photo, frames, defaultFrame: {},
     hideBrand: id === 'students',   // Students: bản in KHÔNG có logo YoungBooth + QR (chủ app 14/11/2026) — khung của trường
-    cornerBrand: id === 'wedding',  // Wedding: KHÔNG QR, chỉ 1 chữ thương hiệu nhỏ ở góc phải dưới tờ in (chủ app 28/11/2026)
-    texts: id === 'wedding' ? weddingTexts(flowTitleName(id, settings)) : {}, payment: { enabled: !!pay.enabled }, allowAnimated: false, print: {}, gallery: { public: true },
+    cornerBrand: isWeddingFlow(id),  // Wedding: KHÔNG QR, chỉ 1 chữ thương hiệu nhỏ ở góc phải dưới tờ in (chủ app 28/11/2026)
+    texts: isWeddingFlow(id) ? weddingTexts(flowTitleName(id, settings)) : {}, payment: { enabled: !!pay.enabled }, allowAnimated: false, print: {}, gallery: { public: true },
     theme: { style: 'youngbooth' }, home: { title: def.label }, title: flowTitleName(id, settings), date: flowDate(id, settings) };
 }
 // Chữ chung của MỌI khung luồng Wedding (chủ app 28/11/2026): admin nhập 1 lần "Tên cô dâu & chú rể" + ngày cưới
@@ -1762,7 +1777,7 @@ function flowTitleName(id, settings = state.settings) {
 const eventIdOf = () => (state.flow && state.flow.kind !== 'flow' ? state.flow.id : undefined);
 async function loadFlowFrames() {
   if (!window.booth.flowFrames) return;
-  try { const r = await window.booth.flowFrames(); if (r && typeof r === 'object') CFG.flowFrames = Object.assign({ birthday: [], wedding: [], students: [] }, r); } catch (_e) {}
+  try { const r = await window.booth.flowFrames(); if (r && typeof r === 'object') CFG.flowFrames = Object.assign({ birthday: [], wedding: [], wedding2: [], students: [] }, r); } catch (_e) {}
 }
 
 let _flowKey = null, _thumbChain = Promise.resolve();
@@ -1788,7 +1803,7 @@ function applyFlow(force) {
 function setFlow(obj, id) {
   state.flow = obj; state.flowId = id;
   applyEventTheme(obj);
-  document.body.classList.toggle('flow-wedding', id === 'wedding');
+  document.body.classList.toggle('flow-wedding', isWeddingFlow(id));
   document.body.classList.toggle('flow-photoid', id === 'photoid');   // ô ảnh chụp / chọn ảnh dọc 2:3   // màn chờ Wedding giao diện đỏ đô nhạt riêng
   const cached = state.thumbCache[id];
   state.modeThumbs = cached ? cached.thumbs : {}; state.flowFan = cached ? cached.fan : null;
@@ -2027,7 +2042,7 @@ function lookChanged(final) {   // đang kéo: chỉ vẽ lại bản lớn · t
 function renderDecorFilters() {
   const box = $('#decor-filters');
   if (!state.adj) state.adj = defaultAdj();
-  if (!decorFilters().some((f) => state.filter && f.id === state.filter.id)) state.filter = decorFilters()[0];
+  if (!decorFilters().some((f) => state.filter && f.id === state.filter.id)) state.filter = defaultDecorFilter();
   box.innerHTML = '';
   const chips = document.createElement('div');
   chips.className = 'filter-chips';
@@ -2081,7 +2096,7 @@ const WEDDING_STICKERS = 'stickers/wedding/';
 const AFTER_WEDDING_SET = 'stickers/journal/';   // luồng khác: bộ Wedding chen ngay sau bộ Journal
 function stickerImages() {   // màn khách không dùng emoji (R4)
   const all = ((CFG.stickers && CFG.stickers.images) || []).slice();
-  if (state.flowId === 'wedding') return all;
+  if (isWeddingFlow()) return all;
   const wd = all.filter((s) => s.startsWith(WEDDING_STICKERS));
   const rest = all.filter((s) => !s.startsWith(WEDDING_STICKERS));
   let at = -1;
@@ -2732,7 +2747,7 @@ function frameDateToday() {
 function frameTextValue(group, t) {
   if (state.flow) {   // luồng sự kiện: chữ của sự kiện → chữ mặc định của khung (không dùng chữ đã nhập cho luồng thường)
     // Luồng Wedding: ngày cưới admin nhập (trống = hôm nay), in theo kiểu ngày của từng khung
-    if (state.flow.kind === 'flow' && state.flow.id === 'wedding' && t.id === 'date') return formatFlowDate(state.flow.date, t.dateFmt);
+    if (state.flow.kind === 'flow' && isWeddingFlow(state.flow.id) && t.id === 'date') return formatFlowDate(state.flow.date, t.dateFmt);
     const ev = (state.flow.texts || {})[t.id];
     const val = (ev != null && ev !== '') ? ev : (t.value || '');
     return (!val && t.id === 'date') ? frameDateToday() : val;
@@ -2969,7 +2984,17 @@ function runMp4Job(job, send) {
 
 /* ================= sharing / print / email ================= */
 
-async function doPrint(copiesWanted) {
+// Mọi luồng trừ Normal: đếm lần in + đẩy ảnh đã in vào album của luồng trên Gallery (PhotoID chỉ đếm).
+// Main tự bỏ qua nếu admin chưa Bắt đầu / đã End. 1 lần gọi = 1 lần in, copies = số tờ. Mỗi tấm chỉ gửi ảnh 1 lần.
+function reportFlowPrint(copies) {
+  if (!state.lastOutput || !ALB_COPY[state.flowId] || !window.booth.flowPrint || state.lastOutput.kind === 'video') return;
+  const out = state.lastOutput, first = state.albSentOutput !== out;
+  state.albSentOutput = out;
+  window.booth.flowPrint(state.flowId, first ? out.dataUrl : null, copies)
+    .catch((e) => console.warn('[album] đếm in lỗi:', e && e.message));
+}
+// opts.noAlbum = không báo album/đếm in ở lần gửi này (in lần lượt từng bản: runPrint báo 1 lần cho cả loạt).
+async function doPrint(copiesWanted, opts = {}) {
   if (!state.lastOutput) return;
   const lim = printLimit();
   if (lim && (state.printCount || 0) + (copiesWanted || 1) > lim) { updatePrintBtn(); alert('Đã in đủ số bản của sự kiện.'); return { success: false, reason: 'limit' }; }
@@ -3054,14 +3079,7 @@ async function doPrint(copiesWanted) {
     return res;
   }
   state.printCount = (state.printCount || 0) + (copiesWanted || defaultCopies());   // giới hạn sự kiện tính theo số bản
-  // Luồng Wedding: đếm lần in + đẩy ảnh đã in vào album cưới trên Gallery (main tự bỏ qua nếu admin chưa Bắt đầu / đã End).
-  // Mỗi tấm chỉ gửi ảnh 1 lần — in lại cùng tấm chỉ cộng số đếm.
-  if (state.flowId === 'wedding' && window.booth.weddingPrint && state.lastOutput.kind !== 'video') {
-    const out = state.lastOutput, first = state.wdSentOutput !== out;
-    state.wdSentOutput = out;
-    window.booth.weddingPrint(first ? out.dataUrl : null, copiesWanted || defaultCopies())
-      .catch((e) => console.warn('[wedding] đếm in lỗi:', e && e.message));
-  }
+  if (!opts.noAlbum) reportFlowPrint(copiesWanted || defaultCopies());   // đếm lần in + album của luồng
   // Đẩy TRỌN LƯỢT (ảnh + GIF + Boomerang) lên cloud theo mã lượt → QR trên ảnh
   // truy cập được 3 ngày. Chạy ngầm, không chặn in.
   pushSessionOnce();
@@ -3206,7 +3224,7 @@ function saveSettings() {
 // ⚙️ Cài đặt → Luồng chụp (spec 11.1): bật/tắt từng luồng, đặt luồng mặc định (luôn bật, khoá công tắc, đứng đầu),
 // chọn hồ sơ sự kiện cho luồng Sự kiện. Luồng đang bật mà chưa có khung → cảnh báo (vẫn cho bật). Lưu → áp từ lượt sau.
 let FS = null;   // bản đang sửa: { def, on, evId }
-const FLOW_TILE = { normal: 'occ-normal', birthday: 'occ-birthday', event: 'occ-event', wedding: 'occ-wedding', students: 'occ-students', photoid: 'occ-photoid' };
+const FLOW_TILE = { normal: 'occ-normal', birthday: 'occ-birthday', event: 'occ-event', wedding: 'occ-wedding', wedding2: 'occ-wedding', students: 'occ-students', photoid: 'occ-photoid' };
 // Số khung riêng của luồng (Normal: khung đang hiện cho khách; Sự kiện: khung của hồ sơ đang chọn).
 function flowFrameCount(id) {
   if (id === 'normal') {
@@ -3234,11 +3252,11 @@ async function buildFlowFields() {
   await loadFlowFrames();
   const c = flowCfg();
   // Mỗi lúc chỉ chạy 1 luồng: luồng đang chọn = luồng mặc định. names = tên admin nhập cho từng luồng.
-  FS = { def: c.def, evId: c.activeEventId, names: { birthday: flowTitleName('birthday'), wedding: flowTitleName('wedding'), students: flowTitleName('students') }, dates: { wedding: flowDate('wedding') }, photoid: photoIdCfg() };
+  FS = { def: c.def, evId: c.activeEventId, names: { birthday: flowTitleName('birthday'), wedding: flowTitleName('wedding'), wedding2: flowTitleName('wedding2'), students: flowTitleName('students') }, dates: { wedding: flowDate('wedding'), wedding2: flowDate('wedding2') }, photoid: photoIdCfg() };
   const dtIn = $('#set-flow-date');
-  if (dtIn) dtIn.oninput = () => { FS.dates.wedding = dtIn.value; renderWeddingAlbum(false); };
+  if (dtIn) dtIn.oninput = () => { if (isWeddingFlow(FS.def)) FS.dates[FS.def] = dtIn.value; renderFlowAlbum(false); };
   const nm = $('#set-flow-name');
-  if (nm) nm.oninput = () => { if (FLOW_COPY[FS.def] && FLOW_COPY[FS.def].nameLabel) FS.names[FS.def] = nm.value; renderWeddingAlbum(false); };
+  if (nm) nm.oninput = () => { if (FLOW_COPY[FS.def] && FLOW_COPY[FS.def].nameLabel) FS.names[FS.def] = nm.value; renderFlowAlbum(false); };
   const evs = (state.settings && state.settings.events) || [];
   const sel = $('#set-ev-id');
   sel.innerHTML = '<option value="">— chọn sự kiện —</option>' +
@@ -3273,12 +3291,12 @@ function renderFlowFields() {
     nm.value = FS.names[FS.def] || '';
   }
   const dtRow = $('#flow-date-row'), dtIn = $('#set-flow-date');
-  if (dtRow) dtRow.style.display = FS.def === 'wedding' ? '' : 'none';
-  if (dtIn) dtIn.value = FS.dates.wedding || '';
+  if (dtRow) dtRow.style.display = isWeddingFlow(FS.def) ? '' : 'none';
+  if (dtIn) dtIn.value = FS.dates[FS.def] || '';
   const evRow = $('#flow-ev-row');
   if (evRow) evRow.style.display = FS.def === 'event' ? '' : 'none';
   renderPhotoIdFields();
-  renderWeddingAlbum(true);
+  renderFlowAlbum(true);
   const label = (id) => FLOW_DEFS.find((x) => x.id === id).label;
   $('#flow-preview').innerHTML = `<b>Khách sẽ thấy: Màn chờ → vào thẳng luồng ${esc(label(FS.def))}</b>` +
     `<small>Chỉ hiện khung của luồng ${esc(label(FS.def))}, không hiện khung của luồng khác.</small>`;
@@ -3294,37 +3312,63 @@ function renderFlowFields() {
   $('#ev-warn').textContent = warns.join('\n');
   $('#ev-warn').style.display = warns.length ? '' : 'none';
 }
-// Album cưới trên Gallery (chỉ luồng Wedding): "Bắt đầu" → mọi lần in từ giờ được đếm và ảnh in lên thư mục
-// <tên cô dâu chú rể + ngày cưới> trên trang Gallery; "End" (bấm 2 lần) → ngừng. Tên/ngày lấy từ 2 ô ngay trên.
-// refetch = hỏi main số đếm mới nhất (số đếm tăng ở main sau mỗi lần in).
-let _wdTimer = null;
-async function renderWeddingAlbum(refetch) {
+// Đếm lượt in + album trên Gallery (mọi luồng trừ Normal): "Bắt đầu" → mọi lần in từ giờ được đếm và ảnh in lên
+// thư mục <tên + ngày> trên trang Gallery (PhotoID chỉ đếm, không đưa ảnh thẻ lên); "End" (bấm 2 lần) → ngừng.
+// Tên album: Wedding / Wedding 2 = tên cô dâu & chú rể (+ ngày cưới) · Birthday = tên bé · Students = lớp / trường ·
+// Event = tên hồ sơ sự kiện · PhotoID = "Ảnh thẻ". Luồng không có ô ngày → ngày bấm Bắt đầu.
+// Mỗi luồng giữ album + số đếm riêng ở main (flowAlbums[luồng]). refetch = hỏi main số đếm mới nhất.
+const ALB_COPY = {
+  wedding: { name: 'Album cưới trên Gallery', need: 'Nhập tên cô dâu &amp; chú rể ở ô trên để bật album.' },
+  wedding2: { name: 'Album cưới trên Gallery', need: 'Nhập tên cô dâu &amp; chú rể ở ô trên để bật album.' },
+  birthday: { name: 'Album sinh nhật trên Gallery', need: 'Nhập tên bé ở ô trên để bật album.' },
+  students: { name: 'Album học trò trên Gallery', need: 'Nhập tên lớp / trường ở ô trên để bật album.' },
+  event: { name: 'Album sự kiện trên Gallery', need: 'Chọn hồ sơ sự kiện ở ô bên dưới để bật album.' },
+  photoid: { name: 'Đếm lượt in ảnh thẻ', need: '' },
+};
+function albumTitleNow(flow) {
+  if (flow === 'photoid') return 'Ảnh thẻ';
+  if (flow === 'event') {
+    const ev = ((state.settings && state.settings.events) || []).find((e) => e.id === FS.evId);
+    return ev ? String(ev.name || ev.id).replace(/\s+/g, ' ').trim() : '';
+  }
+  return String(FS.names[flow] || '').replace(/\s+/g, ' ').trim();
+}
+let _albTimer = null;
+async function renderFlowAlbum(refetch) {
   const row = $('#flow-wd-row');
   if (!row) return;
-  const show = !!(FS && FS.def === 'wedding' && window.booth.weddingAlbum);
+  const flow = FS && FS.def, copy = ALB_COPY[flow];
+  const show = !!(copy && window.booth.flowAlbum);
   row.style.display = show ? '' : 'none';
-  clearTimeout(_wdTimer);
+  clearTimeout(_albTimer);
   if (!show) return;
-  if (refetch || !FS.wd) { try { const r = await window.booth.weddingAlbum('get'); FS.wd = (r && r.album) || { active: false }; } catch (_e) { FS.wd = FS.wd || { active: false }; } }
-  const a = FS.wd, on = !!a.active;
-  const nameNow = String(FS.names.wedding || '').replace(/\s+/g, ' ').trim();
+  if (refetch || !FS.alb || FS.alb.flow !== flow) {
+    try { const r = await window.booth.flowAlbum(flow, 'get'); FS.alb = (r && r.album) || { active: false, flow }; }
+    catch (_e) { FS.alb = FS.alb && FS.alb.flow === flow ? FS.alb : { active: false, flow }; }
+    if (FS.def !== flow) return;   // admin đã đổi luồng trong lúc chờ
+  }
+  const a = FS.alb, on = !!a.active, up = a.upload !== false;
+  const nameNow = albumTitleNow(flow);
+  const dateNow = isWeddingFlow(flow) ? (FS.dates[flow] || '') : '';
   const dateTxt = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? iso.split('-').reverse().join('/') : 'hôm nay');
   const stat = (n, t) => `<span><b>${n || 0}</b>${t}</span>`;
+  const where = (t, d) => `<b>${esc(t)} · ${esc(dateTxt(d))}</b>`;
   row.classList.toggle('on', on);
-  let h = `<div class="wd-head"><span><i class="wd-dot"></i><b>Album cưới trên Gallery</b> · ${on ? 'ĐANG LƯU' : 'đang tắt'}</span>` +
+  let h = `<div class="wd-head"><span><i class="wd-dot"></i><b>${copy.name}</b> · ${on ? (up ? 'ĐANG LƯU' : 'ĐANG ĐẾM') : 'đang tắt'}</span>` +
     (on ? '<button type="button" class="mk end" id="wd-end">End</button>'
-        : `<button type="button" class="mk go" id="wd-start"${nameNow ? '' : ' disabled'}>Bắt đầu lưu album</button>`) + '</div>';
+        : `<button type="button" class="mk go" id="wd-start"${nameNow ? '' : ' disabled'}>${up ? 'Bắt đầu lưu album' : 'Bắt đầu đếm'}</button>`) + '</div>';
   if (on) {
-    h += `<span class="cam-note">Thư mục: <b>${esc(a.title)} · ${esc(dateTxt(a.date))}</b></span>` +
-      `<div class="wd-stats">${stat(a.prints, 'lần in')}${stat(a.sheets, 'tờ đã in')}${stat(a.uploaded, 'ảnh đã lên Gallery')}` +
-      (a.pending ? stat(a.pending, 'ảnh chờ mạng') : '') + '</div>' +
+    h += `<span class="cam-note">${up ? 'Thư mục' : 'Đợt đếm'}: ${where(a.title, a.date)}</span>` +
+      `<div class="wd-stats">${stat(a.prints, 'lần in')}${stat(a.sheets, 'tờ đã in')}` +
+      (up ? stat(a.uploaded, 'ảnh đã lên Gallery') + (a.pending ? stat(a.pending, 'ảnh chờ mạng') : '') : '') + '</div>' +
       (a.url ? `<span class="wd-url">${esc(a.url)}</span>` : '');
-    if (nameNow && nameNow !== a.title) h += '<p class="ev-warn">Tên đang nhập khác tên của album đang lưu. Muốn tạo thư mục mới: bấm End rồi Bắt đầu lại.</p>';
+    if (up && nameNow && nameNow !== a.title) h += '<p class="ev-warn">Tên đang chọn khác tên của album đang lưu. Muốn tạo thư mục mới: bấm End rồi Bắt đầu lại.</p>';
   } else {
-    h += `<span class="cam-note">${nameNow
-      ? `Bấm Bắt đầu → mọi lần in ở luồng Wedding được đếm và ảnh in được lưu vào thư mục <b>${esc(nameNow)} · ${esc(dateTxt(FS.dates.wedding))}</b> trên Gallery. Hết tiệc bấm End.`
-      : 'Nhập tên cô dâu &amp; chú rể ở ô trên để bật album.'}</span>`;
-    if (a.key && a.prints) h += `<span class="cam-note">Album gần nhất: ${esc(a.title)} · ${esc(dateTxt(a.date))} — ${a.prints} lần in, ${a.uploaded || 0} ảnh trên Gallery${a.pending ? `, ${a.pending} ảnh chờ mạng` : ''}.</span>`;
+    h += `<span class="cam-note">${!nameNow ? copy.need
+      : up ? `Bấm Bắt đầu → mọi lần in ở luồng này được đếm và ảnh in được lưu vào thư mục ${where(nameNow, dateNow)} trên Gallery. Xong buổi bấm End.`
+        : 'Bấm Bắt đầu → mọi lần in ảnh thẻ được đếm (lần in, số tờ). Ảnh thẻ không đưa lên Gallery. Xong buổi bấm End.'}</span>`;
+    if (a.key && a.prints) h += `<span class="cam-note">${up ? 'Album' : 'Đợt'} gần nhất: ${esc(a.title)} · ${esc(dateTxt(a.date))} — ${a.prints} lần in, ${a.sheets || 0} tờ` +
+      (up ? `, ${a.uploaded || 0} ảnh trên Gallery${a.pending ? `, ${a.pending} ảnh chờ mạng` : ''}` : '') + '.</span>';
   }
   row.innerHTML = h;
   const st = $('#wd-start'), en = $('#wd-end');
@@ -3332,28 +3376,28 @@ async function renderWeddingAlbum(refetch) {
     st.disabled = true;
     saveFlowFields();   // lưu luôn tên + ngày cho khung in trùng với tên thư mục
     try {
-      const r = await window.booth.weddingAlbum('start', nameNow, FS.dates.wedding || '');
-      if (r && r.ok) FS.wd = r.album; else alert((r && r.reason) || 'Không bật được album.');
+      const r = await window.booth.flowAlbum(flow, 'start', nameNow, dateNow);
+      if (r && r.ok) FS.alb = r.album; else alert((r && r.reason) || 'Không bật được album.');
     } catch (e) { alert('Không bật được album: ' + e.message); }
-    renderWeddingAlbum(false);
+    renderFlowAlbum(false);
   };
   if (en) en.onclick = async () => {
-    if (!en.classList.contains('arm')) {   // bấm lần 1: hỏi lại ngay trên nút (tránh chạm nhầm giữa tiệc)
+    if (!en.classList.contains('arm')) {   // bấm lần 1: hỏi lại ngay trên nút (tránh chạm nhầm giữa buổi)
       en.classList.add('arm'); en.textContent = 'Bấm lần nữa để kết thúc';
       setTimeout(() => { if (en.isConnected) { en.classList.remove('arm'); en.textContent = 'End'; } }, 4000);
       return;
     }
     en.disabled = true;
-    try { const r = await window.booth.weddingAlbum('end'); if (r && r.ok) FS.wd = r.album; } catch (e) { alert('Không kết thúc được: ' + e.message); }
-    renderWeddingAlbum(false);
+    try { const r = await window.booth.flowAlbum(flow, 'end'); if (r && r.ok) FS.alb = r.album; } catch (e) { alert('Không kết thúc được: ' + e.message); }
+    renderFlowAlbum(false);
   };
   // Đang mở Cài đặt → cập nhật số đếm / số ảnh đã lên mỗi 5 giây.
   const tick = () => {
     if (!row.isConnected || !row.offsetParent) return;
-    if (row.querySelector('.mk.arm')) { _wdTimer = setTimeout(tick, 1500); return; }   // đang chờ bấm End lần 2 → đừng vẽ lại
-    renderWeddingAlbum(true);
+    if (row.querySelector('.mk.arm')) { _albTimer = setTimeout(tick, 1500); return; }   // đang chờ bấm End lần 2 → đừng vẽ lại
+    renderFlowAlbum(true);
   };
-  _wdTimer = setTimeout(tick, 5000);
+  _albTimer = setTimeout(tick, 5000);
 }
 // Luồng PhotoID: bật/tắt kiểu Nam / Nữ và nền Trắng / Xanh. Không cho tắt lựa chọn cuối cùng của một nhóm.
 function renderPhotoIdFields() {
@@ -3380,17 +3424,18 @@ function saveFlowFields() {
   if (!FS || !window.booth.setFlows) return;
   const c = flowCfg(), f = (state.settings && state.settings.flows) || null;
   const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim();
-  const names = { birthday: clean(FS.names.birthday), wedding: clean(FS.names.wedding), students: clean(FS.names.students) };
+  const names = { birthday: clean(FS.names.birthday), wedding: clean(FS.names.wedding), wedding2: clean(FS.names.wedding2), students: clean(FS.names.students) };
   const on = {};
   FLOW_DEFS.forEach((d) => { on[d.id] = d.id === FS.def; });
-  const dates = { wedding: /^\d{4}-\d{2}-\d{2}$/.test(FS.dates.wedding || '') ? FS.dates.wedding : '' };
+  const isoOr = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : '');
+  const dates = { wedding: isoOr(FS.dates.wedding), wedding2: isoOr(FS.dates.wedding2) };
   const flag = (list, on) => Object.fromEntries(list.map((x) => [x.id, on.some((y) => y.id === x.id)]));
   const pidNow = photoIdCfg();
   const photoid = { genders: flag(PHOTO_ID.genders, FS.photoid.genders), backgrounds: flag(PHOTO_ID.backgrounds, FS.photoid.backgrounds) };
   const pidSame = JSON.stringify(photoid) === JSON.stringify({ genders: flag(PHOTO_ID.genders, pidNow.genders), backgrounds: flag(PHOTO_ID.backgrounds, pidNow.backgrounds) });
   const same = f && pidSame && c.def === FS.def && c.activeEventId === FS.evId
     && Object.keys(names).every((k) => flowTitleName(k) === names[k])
-    && flowDate('wedding') === dates.wedding
+    && Object.keys(dates).every((k) => flowDate(k) === dates[k])
     && FLOW_DEFS.every((d) => !!c.on[d.id] === on[d.id]);
   if (same) return;
   window.booth.setFlows({ def: FS.def, enabled: on, activeEventId: FS.evId, names, dates, photoid }).then((r) => {
@@ -3592,7 +3637,9 @@ $('#cam-refresh').addEventListener('click', loadCanonPanel);
 /* ================= 4.6 IN VÀ LẤY ẢNH =================
    Vào màn là in ngay đúng số bản khách đã chọn ở màn Trang trí (state.copies, mặc định 1) — 1 lần gửi.
    QR lấy ảnh hiện ngay trên màn. In xong → "Tự quay về màn chờ sau N giây". Xong → về Màn chờ, xoá lượt. */
-const PJ = { out: null, n: 0, busy: false, done: false, err: '', t0: 0, est: 0, timer: null };
+// n = số bản của lần gửi đang chạy · total = tổng số bản đã in của tấm này (gồm các lần "In thêm") · coolUntil = mốc mở lại nút In thêm.
+// seq = in lần lượt từng bản (luồng cưới): { i: bản đang in (1…n), waitUntil: mốc gửi bản tiếp } · more = số bản của lần In thêm.
+const PJ = { out: null, n: 0, total: 0, busy: false, done: false, err: '', t0: 0, est: 0, timer: null, coolUntil: 0, coolTimer: null, seq: null, more: 1 };
 function openPrintScreen() {
   const out = state.lastOutput;
   if (!out) return;
@@ -3624,7 +3671,9 @@ function openPrintScreen() {
     if (res.qrDataUrl) qr.src = res.qrDataUrl;
     note.textContent = res.cloud ? guide : 'Điện thoại cần dùng chung Wi‑Fi với máy này';
   }).catch(() => { if (state.lastOutput === out && !qr.getAttribute('src')) $('#print-qr-wait').textContent = 'Chưa tạo được mã QR'; });
-  Object.assign(PJ, { out, n: motion ? 0 : Math.min(state.copies || 1, printsLeft()), busy: false, done: false, err: '' });
+  clearInterval(PJ.coolTimer);
+  Object.assign(PJ, { out, n: motion ? 0 : Math.min(state.copies || 1, printsLeft()), total: 0, busy: false, done: false, err: '', coolUntil: 0, coolTimer: null, seq: null, more: 1 });
+  renderPrintMore();
   $('#print-status').hidden = motion;
   stopAutoBack();
   show('print');
@@ -3641,6 +3690,7 @@ function renderPrintUI() {
   st.classList.toggle('done', PJ.done || PJ.n === 0);
   st.classList.toggle('err', !!PJ.err);
   let pct = PJ.done ? 100 : PJ.busy ? 100 * Math.min(0.92, (Date.now() - PJ.t0) / PJ.est) : 0;
+  if (PJ.busy && PJ.seq) pct = 100 * ((PJ.seq.i - 1) + Math.min(0.92, (Date.now() - PJ.seq.t0) / seqStepMs())) / PJ.n;
   pct = Math.round(pct);
   $('#print-pct').textContent = PJ.err || PJ.n === 0 ? '' : pct + '%';
   $('#print-bar').style.width = (PJ.err ? 0 : PJ.n === 0 ? 100 : pct) + '%';
@@ -3653,11 +3703,17 @@ function renderPrintUI() {
     $('#print-title').textContent = 'Ảnh của bạn đây!';
     $('#print-sub').textContent = 'Quét QR để lấy ảnh gốc';
   } else if (PJ.done) {
-    $('#print-label').textContent = `Đã in xong · ${PJ.n} bản`;
+    $('#print-label').textContent = `Đã in xong · ${PJ.total || PJ.n} bản`;
     $('#print-title').textContent = 'Ảnh của bạn đây!';
     $('#print-sub').textContent = 'Lấy bản in ở khay bên dưới máy';
+  } else if (PJ.seq) {
+    const wait = Math.ceil((PJ.seq.waitUntil - Date.now()) / 1000);
+    $('#print-label').textContent = wait > 0 ? `Đã in bản ${PJ.seq.i}/${PJ.n} · bản tiếp theo sau ${wait} giây`
+      : `Đang in bản ${PJ.seq.i}/${PJ.n}…`;
+    $('#print-title').textContent = 'Đang in ảnh của bạn…';
+    $('#print-sub').textContent = 'Máy in từng bản một, bạn chờ chút nhé';
   } else {
-    $('#print-label').textContent = `Đang in… ${PJ.n} bản`;
+    $('#print-label').textContent = PJ.total ? `Đang in thêm… ${PJ.n} bản` : `Đang in… ${PJ.n} bản`;
     $('#print-title').textContent = 'Đang in ảnh của bạn…';
     $('#print-sub').textContent = 'Trong lúc chờ, bạn quét QR để lấy ảnh gốc';
   }
@@ -3665,26 +3721,97 @@ function renderPrintUI() {
 async function runPrint() {
   const out = PJ.out;
   if (!PJ.n) { renderPrintUI(); startAutoBack(); return; }
-  PJ.busy = true; PJ.t0 = Date.now(); PJ.est = 9000 + 7000 * PJ.n;
+  PJ.busy = true; PJ.done = false; PJ.err = ''; PJ.t0 = Date.now(); PJ.est = 9000 + 7000 * PJ.n;
+  renderPrintMore();
   clearInterval(PJ.timer);
   PJ.timer = setInterval(() => { if (PJ.out === state.lastOutput) renderPrintUI(); }, 400);
   renderPrintUI();
   try {
-    const r = await doPrint(PJ.n);
-    if (r && r.success === false) PJ.n = 0;   // hết lượt in của sự kiện / khách huỷ hộp thoại in
-    else PJ.done = true;
+    if (seqPrint() && PJ.n > 1) {
+      // Luồng cưới: gửi từng bản, giữa 2 bản chờ printSeconds + restSeconds (tránh quá tải máy in)
+      let printed = 0;
+      $('#btn-done').disabled = true;   // đang in dở → không cho về màn chờ (mất các bản còn lại)
+      for (let i = 1; i <= PJ.n; i++) {
+        PJ.seq = { i, t0: Date.now(), waitUntil: 0 };
+        renderPrintUI();
+        const r = await doPrint(1, { noAlbum: true });
+        if (r && r.success === false) break;   // hết lượt in của sự kiện / huỷ hộp thoại in
+        printed++; PJ.total++;
+        if (i < PJ.n) {
+          PJ.seq.waitUntil = PJ.seq.t0 + seqStepMs();
+          while (Date.now() < PJ.seq.waitUntil) { renderPrintUI(); await new Promise((ok) => setTimeout(ok, 250)); }
+        }
+      }
+      if (printed) { PJ.done = true; PJ.n = printed; reportFlowPrint(printed); }   // cả loạt N bản = 1 lần in, N tờ
+      else if (!PJ.total) PJ.n = 0; else PJ.done = true;
+    } else {
+      const r = await doPrint(PJ.n);
+      if (r && r.success === false) { if (!PJ.total) PJ.n = 0; else PJ.done = true; }   // hết lượt in của sự kiện / khách huỷ hộp thoại in
+      else { PJ.done = true; PJ.total += PJ.n; }
+    }
   } catch (e) {
     PJ.err = e.message || 'lỗi máy in';
     if (PJ.out === out) alert('Lỗi khi in: ' + PJ.err);
   } finally {
-    PJ.busy = false;
+    PJ.busy = false; PJ.seq = null;
+    $('#btn-done').disabled = false;
     clearInterval(PJ.timer); PJ.timer = null;
   }
   if (PJ.out !== out) return;   // khách đã bấm Xong / về màn chờ
+  startPrintCooldown();
   renderPrintUI();
   updatePrintBtn();
   startAutoBack();
 }
+// ---- Nút "In thêm 1 bản" (mọi luồng, chỉ ảnh tĩnh; chủ app 28/12/2026) ----
+// Mỗi lần in xong (kể cả lần in đầu) nút khoá CFG.printMoreGapSeconds giây, đếm ngược trên nút, rồi mới bấm tiếp được.
+// Sự kiện giới hạn số bản in → hết lượt thì ẩn nút.
+const printMoreGapMs = () => (seqPrint() ? seqStepMs()
+  : Math.max(0, Number(CFG.printMoreGapSeconds != null ? CFG.printMoreGapSeconds : 3)) * 1000);
+// Luồng cưới: in lần lượt từng bản. 1 bước = thời gian máy in ra 1 tờ + thời gian nghỉ (mặc định 5 + 3 = 8 giây).
+const seqPrint = () => isWeddingFlow();
+function seqStepMs() {
+  const c = CFG.weddingSeqPrint || {};
+  const sec = (v, d) => Math.max(0, Number(v != null ? v : d) || 0);
+  return (sec(c.printSeconds, 5) + sec(c.restSeconds, 3)) * 1000;
+}
+function startPrintCooldown() {
+  clearInterval(PJ.coolTimer);
+  PJ.coolUntil = Date.now() + printMoreGapMs();
+  PJ.coolTimer = setInterval(() => {
+    if (Date.now() >= PJ.coolUntil) { clearInterval(PJ.coolTimer); PJ.coolTimer = null; }
+    renderPrintMore();
+  }, 250);
+  renderPrintMore();
+}
+function renderPrintMore() {
+  const b = $('#btn-print-more');
+  if (!b) return;
+  const out = PJ.out, photo = !!out && out.kind === 'photo';
+  b.hidden = !photo || !(PJ.done || PJ.err || PJ.busy) || printsLeft() <= 0;
+  // Luồng cưới: thêm bộ chọn số bản cho lần In thêm (tối đa CFG.maxCopies, không vượt số bản còn lại của sự kiện)
+  const row = $('#print-more-row'), multi = !b.hidden && seqPrint();
+  if (row) row.hidden = !multi;
+  if (b.hidden) return;
+  const max = Math.max(1, Math.min(CFG.maxCopies || 10, printsLeft()));
+  PJ.more = multi ? Math.max(1, Math.min(PJ.more || 1, max)) : 1;
+  if (multi) {
+    $('#pm-val').textContent = PJ.more;
+    $('#pm-dec').disabled = PJ.busy || PJ.more <= 1;
+    $('#pm-inc').disabled = PJ.busy || PJ.more >= max;
+  }
+  const left = Math.ceil((PJ.coolUntil - Date.now()) / 1000);
+  b.disabled = PJ.busy || left > 0;
+  b.querySelector('.lbl').textContent = PJ.busy ? 'Đang in…' : left > 0 ? `In thêm sau ${left} giây` : `In thêm ${PJ.more} bản`;
+}
+$('#pm-inc').addEventListener('click', () => { PJ.more = (PJ.more || 1) + 1; renderPrintMore(); });
+$('#pm-dec').addEventListener('click', () => { PJ.more = (PJ.more || 1) - 1; renderPrintMore(); });
+$('#btn-print-more').addEventListener('click', () => {
+  if (PJ.busy || !PJ.out || Date.now() < PJ.coolUntil || printsLeft() <= 0) return;
+  stopAutoBack();
+  PJ.n = seqPrint() ? Math.max(1, Math.min(PJ.more || 1, printsLeft())) : 1;
+  runPrint();
+});
 $('#btn-done').addEventListener('click', () => goHome());
 // Tự về màn chờ sau N giây (mặc định 60) khi đã in xong; chạm vào màn In thì đếm lại.
 let _autoBack = null;
@@ -3831,6 +3958,7 @@ const FLOW_COPY = {
   photoid: { home: 'Chụp <em>ảnh thẻ</em><br>lấy ngay tại chỗ', ph: 'Ảnh thẻ' },
   event: { home: 'Bắt trọn <em>khoảnh khắc</em> tại sự kiện', ph: 'Ảnh sự kiện', mode: (n) => n || 'Bạn muốn chụp kiểu nào?' },
 };
+FLOW_COPY.wedding2 = FLOW_COPY.wedding;   // Wedding 2: cùng chữ, cùng tên thẻ kiểu chụp (Lover · LoveSick · TrueLove · Happy)
 // Màn chờ luồng thường (thiết kế young-booth-homepage.html 13/11/2026): [kiểu, left, top, rộng, độ nghiêng] trong vùng 580×640,
 // từ sau ra trước — dải Nhật Ký, Ngọt Ngào nghiêng phải, Dịu Dàng, tấm Khoảnh Khắc lớn phía trước.
 const HOME_PRINTS = [['C', 105, 95, 205, -1], ['B', 330, 18, 195, 6], ['F', 300, 218, 272, 4], ['A', 118, 300, 400, -1.5]];
@@ -3847,8 +3975,10 @@ function renderHomeFan() {
   if (title) title.innerHTML = copy.home;
   if (state.flowId && state.flowId !== 'normal') {
     // Màn chờ Sinh nhật / Đám cưới / Sự kiện: 1 khung ảnh lớn. Ảnh: C:\YoungBooth-Frames\home\<luồng>.png|.jpg; chưa có → khung trống.
-    const srcs = ['png', 'jpg'].map((x) => 'file:///C:/YoungBooth-Frames/home/' + state.flowId + '.' + x);
-    box.innerHTML = state.flowId === 'wedding' ? WD_FRAME_EMPTY
+    // Wedding 2: chưa có home\wedding2.* → dùng ảnh màn chờ của Wedding
+    const homeIds = state.flowId === 'wedding2' ? ['wedding2', 'wedding'] : [state.flowId];
+    const srcs = homeIds.flatMap((h) => ['png', 'jpg'].map((x) => 'file:///C:/YoungBooth-Frames/home/' + h + '.' + x));
+    box.innerHTML = isWeddingFlow() ? WD_FRAME_EMPTY
       : `<div class="home-hero-slot"><span class="ph">${esc(copy.ph)}</span><img alt=""></div>`;
     const img = box.querySelector('img');
     let i = 0;
@@ -3857,7 +3987,7 @@ function renderHomeFan() {
     let framed = false, flowAtLoad = state.flowId;
     img.addEventListener('load', async () => {
       // Lồng ảnh mẫu vào KHUNG MẶC ĐỊNH của kiểu Khoảnh Khắc của luồng (vd Students: THPT Quỳnh Lưu 4 – 51 năm) — giống bản in thật
-      if (!framed && state.flowId !== 'wedding') {   // Wedding: ảnh để trơn trong khung viền vàng (thiết kế màn chờ cưới)
+      if (!framed && !isWeddingFlow()) {   // Wedding: ảnh để trơn trong khung viền vàng (thiết kế màn chờ cưới)
         framed = true;
         try {
           const m = flowModes().find((x) => x.id === 'A'), fr = m && defaultFrame(m), em = fr && applyFrame(m, fr);
@@ -3869,7 +3999,7 @@ function renderHomeFan() {
           }
         } catch (e) { console.warn('[màn chờ] ghép khung mẫu:', e && e.message); }
       }
-      if (state.flowId === 'wedding') { box.querySelector('.home-hero-slot').classList.add('has-img'); return; }   // Wedding: ảnh lấp thẻ đỏ đô (CSS contain)
+      if (isWeddingFlow()) { box.querySelector('.home-hero-slot').classList.add('has-img'); return; }   // Wedding: ảnh lấp thẻ đỏ đô (CSS contain)
       // Khung theo đúng tỉ lệ ảnh (ảnh nhóm ngang không bị cắt mất người ở 2 mép), nằm giữa vùng 580×640
       const slot = box.querySelector('.home-hero-slot'), ar = img.naturalWidth / img.naturalHeight || 1;
       const W = 0.94, H = 0.92 * 640 / 580;          // vùng cho phép (theo % bề rộng / bề cao hộp)
@@ -3901,7 +4031,7 @@ const WD_FRAME_EMPTY = '<div class="home-hero-slot wd-frame"><div class="wf-ph">
 function renderWeddingHome() {
   const box = $('#home-wed');
   if (!box) return;
-  if (state.flowId !== 'wedding') { box.innerHTML = ''; return; }
+  if (!isWeddingFlow()) { box.innerHTML = ''; return; }
   const name = String((state.flow && state.flow.title) || '').trim();
   const parts = name ? name.split(/\s*&\s*/).filter(Boolean) : ['Cô Dâu', 'Chú Rể'];
   const a = parts[0], b = parts.slice(1).join(' & ');
@@ -3927,7 +4057,7 @@ function renderHomeChips() {
     return;
   }
   const n = flowModes().filter((m) => m.kind === 'photo').length;
-  if (state.flowId === 'wedding') { box.innerHTML = chip('i-frame', `${n} kiểu chụp`) + chip('i-print', 'In ảnh') + chip('i-qr', 'QR'); return; }   // Wedding: 1 dòng chữ nhỏ
+  if (isWeddingFlow()) { box.innerHTML = chip('i-frame', `${n} kiểu chụp`) + chip('i-print', 'In ảnh') + chip('i-qr', 'QR'); return; }   // Wedding: 1 dòng chữ nhỏ
   box.innerHTML = chip('i-frame', `${n} kiểu chụp`) + chip('i-print', 'In 6×4" tại chỗ') + chip('i-qr', 'Lấy ảnh qua QR');
 }
 // Dải ưu đãi chạy chữ (góc dưới trái màn chờ, chỉ luồng thường): "Ưu đãi tháng N" + nội dung theo tháng hiện tại

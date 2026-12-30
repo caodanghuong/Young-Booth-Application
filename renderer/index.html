@@ -301,6 +301,17 @@
           <div class="qr-box"><img id="print-qr" alt="Mã QR lấy ảnh" /><span class="qr-wait" id="print-qr-wait">Đang tạo mã…</span></div>
           <p class="qr-guide" id="print-qr-note">Quét bằng camera điện thoại để tải ảnh gốc và GIF</p>
           <div class="grow"></div>
+          <!-- In thêm 1 bản (mọi luồng, chủ app 28/12/2026): sau mỗi lần in nút khoá CFG.printMoreGapSeconds giây (mặc định 3) -->
+          <!-- Luồng cưới: chọn số bản cho lần In thêm (in lần lượt từng bản) -->
+          <div class="copies-row" id="print-more-row" hidden>
+            <span>Số bản in thêm</span>
+            <div class="stepper">
+              <button type="button" id="pm-dec" aria-label="Bớt một bản">−</button>
+              <b id="pm-val">1</b>
+              <button type="button" id="pm-inc" aria-label="Thêm một bản">+</button>
+            </div>
+          </div>
+          <button class="btn btn-secondary btn-big" id="btn-print-more" type="button" hidden><svg><use href="#i-print"/></svg><span class="lbl">In thêm 1 bản</span></button>
           <button class="btn btn-primary btn-big" id="btn-done" type="button"><svg><use href="#i-check"/></svg><span class="lbl">Xong</span></button>
           <p class="auto-back" id="print-auto"></p>
         </aside>
@@ -492,6 +503,10 @@
           <div class="ca-smooth">
             <span>Mịn da mặc định cho khách</span>
             <div class="ca-targets" id="ca-smooth"></div>
+          </div>
+          <div class="ca-smooth">
+            <span>Bộ lọc chọn sẵn cho khách</span>
+            <div class="ca-targets" id="ca-deffilter"></div>
           </div>
         </div>
         <aside class="ca-side">

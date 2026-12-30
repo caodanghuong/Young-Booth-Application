@@ -445,7 +445,7 @@ body.flow-photoid .select-grid { grid-template-columns: repeat(3, minmax(0, calc
   display: flex; align-items: center; gap: calc(var(--u) * .62); border: 1px solid var(--line); background: #fff; color: var(--ink); }
 .ca-targets button.on { border-color: var(--ink); background: var(--ink); color: #fff; }
 .ca-targets button .dot { width: calc(var(--u) * .55); height: calc(var(--u) * .55); border-radius: 50%; background: var(--rose); }
-#ca-smooth button.on { border-color: var(--lav-deep); background: rgba(165, 139, 218, .18); color: var(--lav-deep); }
+#ca-smooth button.on, #ca-deffilter button.on { border-color: var(--lav-deep); background: rgba(165, 139, 218, .18); color: var(--lav-deep); }
 .ca-hint { margin: 0; font-size: calc(var(--u) * 1.02); color: var(--sub); }
 .ca-smooth { display: flex; align-items: center; gap: calc(var(--u) * 1.09); padding: calc(var(--u) * .78) calc(var(--u) * 1.25); border-radius: calc(var(--u) * 1.09);
   background: var(--glass); border: 1px solid var(--line); font-size: calc(var(--u) * 1.09); font-weight: 700; }
@@ -510,6 +510,9 @@ body.flow-photoid .select-grid { grid-template-columns: repeat(3, minmax(0, calc
 .ps-bar { height: calc(var(--u) * .78); border-radius: 999px; background: var(--line); overflow: hidden; }
 .ps-bar i { display: block; height: 100%; width: 0; border-radius: 999px; background: var(--lav); transition: width .4s ease; }
 .prt-side { gap: calc(var(--u) * 1.41); padding: calc(var(--u) * 1.88); }
+#btn-print-more[hidden], #print-more-row[hidden] { display: none; }
+#btn-print-more:disabled { opacity: .55; cursor: default; }
+#btn-print-more .lbl { font-variant-numeric: tabular-nums; }
 .qr-head { display: flex; align-items: center; gap: calc(var(--u) * .78); font-size: calc(var(--u) * 1.48); font-weight: 800; }
 .qr-head svg { font-size: calc(var(--u) * 1.72); }
 .qr-box { position: relative; align-self: center; width: calc(var(--u) * 15.63); height: calc(var(--u) * 15.63); padding: calc(var(--u) * 1.09); border-radius: calc(var(--u) * 1.25);

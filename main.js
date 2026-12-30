@@ -133,7 +133,7 @@ ipcMain.handle('booth:eventFrames', async () => externalEventFrames());
 // Khung riêng của từng luồng (YoungBooth_UI_Redesign_Spec.md mục 11.3): C:\YoungBooth-Frames\flows\<luồng>\frames.json
 // (birthday, wedding, students). Mỗi phần tử: { id, name, mode: 'A'|'B'|'C'|'F' (hoặc kk/nn/nk/dd), std?, background, ink, overlay, thumb, texts? }.
 // Luồng Event dùng hồ sơ sự kiện (webadmin), không đọc ở đây. Khung của Normal giữ ở vị trí cũ.
-const FLOW_IDS = ['birthday', 'wedding', 'students'];
+const FLOW_IDS = ['birthday', 'wedding', 'wedding2', 'students'];   // wedding2 = Wedding 2 (bản cưới riêng, chủ app 28/12/2026)
 const KIND_TO_MODE = { kk: 'A', nn: 'B', nk: 'C', dd: 'F' };
 function flowFrames() {
   const out = {};
@@ -505,106 +505,140 @@ ipcMain.handle('booth:galleryPush', async (_evt, { dataUrl, kind }) => {
   } catch (e) { return { ok: false, reason: e.message }; }
 });
 
-// ================= ALBUM CƯỚI TRÊN GALLERY (luồng Wedding) =================
-// Admin bấm "Bắt đầu" trong Cài đặt → Luồng chụp → từ đó MỖI LẦN IN ở luồng Wedding được đếm, và ảnh đã in
-// được đẩy lên Cloudinary vào thư mục riêng của đám cưới. Bấm "End" → ngừng đếm, ngừng đẩy ảnh.
-// Trang Gallery đọc ảnh theo tag: WD_TAG (mọi album cưới, để liệt kê thư mục) + mã album (ảnh của 1 đám cưới).
-// Thư mục Cloudinary nằm NGOÀI "young-booth/" để script dọn ảnh 3 ngày (cleanup-cloudinary.js) không xoá album cưới.
-// Trạng thái lưu trong booth-settings.json (weddingAlbum) → tắt mở app giữa tiệc vẫn giữ số đếm.
-const WD_TAG = 'yb-wedding';
-const WD_FOLDER = 'young-booth-wedding';
-const WD_DIR = () => path.join(CAPTURES_DIR, 'wedding');
+// ================= ĐẾM LƯỢT IN + ALBUM TRÊN GALLERY (mọi luồng trừ Normal) =================
+// Admin bấm "Bắt đầu" trong Cài đặt → Luồng chụp → từ đó MỖI LẦN IN ở luồng đang chạy được đếm (lần in, số tờ),
+// và — trừ PhotoID — ảnh đã in được đẩy lên Cloudinary vào thư mục riêng (<tên> + <ngày>). "End" → ngừng.
+// Mỗi luồng giữ album riêng (flowAlbums[luồng]); chỉ 1 luồng chạy tại một thời điểm.
+// Trang Gallery đọc ảnh theo tag: ALB_TAG (mọi album) / tag của luồng (vd yb-wedding) + mã album (ảnh của 1 album).
+// Thư mục Cloudinary nằm NGOÀI "young-booth/" để script dọn ảnh 3 ngày (cleanup-cloudinary.js) không xoá album.
+// Trạng thái lưu trong booth-settings.json (flowAlbums, albumPending) → tắt mở app giữa buổi vẫn giữ số đếm.
+// PhotoID chỉ đếm: ảnh thẻ là ảnh cá nhân, không đưa lên Gallery.
+const ALB_TAG = 'yb-album';
+const ALB_FLOWS = {
+  wedding:  { prefix: 'wd', fallback: 'dam-cuoi', upload: true },
+  wedding2: { prefix: 'wd', fallback: 'dam-cuoi', upload: true },   // Wedding 2: cùng kiểu album cưới (mã wd-…)
+  birthday: { prefix: 'bd', fallback: 'sinh-nhat', upload: true },
+  students: { prefix: 'st', fallback: 'hoc-tro', upload: true },
+  event:    { prefix: 'ev', fallback: 'su-kien', upload: true },
+  photoid:  { prefix: 'id', fallback: 'anh-the', upload: false },
+};
+const albTag = (flow) => 'yb-' + flow;                  // yb-wedding giữ nguyên như bản trước
+const albFolder = (flow) => 'young-booth-' + flow;      // young-booth-wedding/<mã> …
+const ALB_DIR = (flow) => path.join(CAPTURES_DIR, flow);   // captures/wedding/<mã>/ …
 const todayIso = () => { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-// "Lan & Nam" + 2026-12-20 → "wd-lan-nam-20261220" (bỏ dấu tiếng Việt, đ → d).
-function weddingKey(title, date) {
+// wedding, "Lan & Nam", 2026-12-20 → "wd-lan-nam-20261220" (bỏ dấu tiếng Việt, đ → d).
+function albumKey(flow, title, date) {
+  const f = ALB_FLOWS[flow];
   const slug = String(title || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd')
-    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'dam-cuoi';
-  return `wd-${slug}-${date.replace(/-/g, '')}`;
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || f.fallback;
+  return `${f.prefix}-${slug}-${date.replace(/-/g, '')}`;
 }
-const wdCtx = (v) => String(v || '').replace(/([|=\\])/g, '\\$1');   // context Cloudinary: thoát | = \
-function wdPublic(s) {
-  const a = s.weddingAlbum;
+const albCtx = (v) => String(v || '').replace(/([|=\\])/g, '\\$1');   // context Cloudinary: thoát | = \
+// Bản trước chỉ có luồng Wedding (weddingAlbum / weddingPending) → chuyển sang flowAlbums.wedding / albumPending.
+function albNorm(s) {
+  s.flowAlbums = (s.flowAlbums && typeof s.flowAlbums === 'object') ? s.flowAlbums : {};
+  if (s.weddingAlbum) { if (!s.flowAlbums.wedding) s.flowAlbums.wedding = s.weddingAlbum; delete s.weddingAlbum; }
+  s.albumPending = Array.isArray(s.albumPending) ? s.albumPending : [];
+  if (Array.isArray(s.weddingPending)) {
+    s.albumPending = s.albumPending.concat(s.weddingPending.map((x) => Object.assign({ flow: 'wedding' }, x)));
+    delete s.weddingPending;
+  }
+  return s;
+}
+const albSettings = () => albNorm(getSettings());
+function albPublic(s, flow) {
+  albNorm(s);
+  const a = s.flowAlbums[flow];
   const base = ((CFG.galleryQR && CFG.galleryQR.galleryBase) || '').replace(/#.*$/, '');
-  const pending = (s.weddingPending || []).length;
-  return a && a.key ? Object.assign({}, a, { pending, url: base ? base + '#/w/' + a.key : '' }) : { active: false, pending };
+  const pending = s.albumPending.filter((x) => (x.flow || 'wedding') === flow).length;
+  const upload = !!(ALB_FLOWS[flow] && ALB_FLOWS[flow].upload);
+  return a && a.key ? Object.assign({}, a, { flow, upload, pending, url: upload && base ? base + '#/w/' + a.key : '' })
+    : { active: false, flow, upload, pending };
 }
 // Đẩy 1 ảnh đã lưu trên máy vào album. Trả về true nếu lên được cloud.
-async function wdUpload(item) {
-  const fp = path.join(WD_DIR(), item.key, item.file);
+async function albUpload(item) {
+  const flow = item.flow || 'wedding';
+  const fp = path.join(ALB_DIR(flow), item.key, item.file);
   if (!fs.existsSync(fp)) return true;   // file đã mất → bỏ khỏi hàng chờ
   const pid = item.file.replace(/\.[a-z0-9]+$/i, '');
-  const url = await uploadToGallery(fp, item.file, 'photo', [WD_TAG, item.key], `${WD_FOLDER}/${item.key}`,
-    { public_id: pid, context: `alb=${wdCtx(item.title)}|date=${wdCtx(item.date)}|key=${item.key}` });
+  const url = await uploadToGallery(fp, item.file, 'photo', [ALB_TAG, albTag(flow), item.key], `${albFolder(flow)}/${item.key}`,
+    { public_id: pid, context: `alb=${albCtx(item.title)}|date=${albCtx(item.date)}|key=${item.key}|flow=${flow}` });
   return !!url;
 }
 // Ghi cài đặt KHÔNG báo giao diện (đếm in xảy ra liên tục, không cần dựng lại màn hình).
-const wdWrite = (fn) => { const s = getSettings(); fn(s); return settingsStore.write(SETTINGS_PATH, s); };
-let _wdFlushing = false;
+const albWrite = (fn) => { const s = albSettings(); fn(s); return settingsStore.write(SETTINGS_PATH, s); };
+let _albFlushing = false;
 // Đẩy lại các ảnh chờ (mất mạng lúc in). Chạy ngầm, 1 luồng tại một thời điểm.
-async function wdFlush() {
-  if (_wdFlushing || !GALLERY.enabled) return;
-  _wdFlushing = true;
+async function albFlush() {
+  if (_albFlushing || !GALLERY.enabled) return;
+  _albFlushing = true;
   try {
-    for (const item of (getSettings().weddingPending || []).slice()) {
+    for (const item of albSettings().albumPending.slice()) {
       let ok = false;
-      try { ok = await wdUpload(item); } catch (e) { console.warn('[wedding] upload lỗi:', e.message); }
+      try { ok = await albUpload(item); } catch (e) { console.warn('[album] upload lỗi:', e.message); }
       if (!ok) break;   // vẫn mất mạng → để lần sau
-      wdWrite((s) => {
-        s.weddingPending = (s.weddingPending || []).filter((x) => x.file !== item.file);
-        if (s.weddingAlbum && s.weddingAlbum.key === item.key) s.weddingAlbum.uploaded = (s.weddingAlbum.uploaded || 0) + 1;
+      albWrite((s) => {
+        s.albumPending = s.albumPending.filter((x) => x.file !== item.file);
+        const a = s.flowAlbums[item.flow || 'wedding'];
+        if (a && a.key === item.key) a.uploaded = (a.uploaded || 0) + 1;
       });
     }
-  } finally { _wdFlushing = false; }
+  } finally { _albFlushing = false; }
 }
-setInterval(() => { if ((getSettings().weddingPending || []).length) wdFlush(); }, 60000);
+setInterval(() => { if (albSettings().albumPending.length) albFlush(); }, 60000);
 
-// action: 'get' | 'start' (title = tên cô dâu & chú rể, date = 'YYYY-MM-DD' hoặc trống = hôm nay) | 'end'
-ipcMain.handle('booth:weddingAlbum', async (_evt, { action, title, date } = {}) => {
+// flow = luồng (wedding, birthday, students, event, photoid)
+// action: 'get' | 'start' (title = tên album: cô dâu & chú rể / tên bé / lớp / tên sự kiện; date = 'YYYY-MM-DD' hoặc trống = hôm nay) | 'end'
+ipcMain.handle('booth:flowAlbum', async (_evt, { flow, action, title, date } = {}) => {
+  if (!ALB_FLOWS[flow]) return { ok: false, reason: 'Luồng này không đếm lượt in.' };
   if (action === 'start') {
     const t = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 40);
-    if (!t) return { ok: false, reason: 'Chưa nhập tên cô dâu & chú rể.' };
+    if (!t) return { ok: false, reason: 'Chưa nhập tên cho album.' };
     const d = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? String(date) : todayIso();
-    const key = weddingKey(t, d);
-    const s = getSettings();
-    // Cùng cô dâu chú rể + cùng ngày (vd lỡ bấm End) → mở lại đúng thư mục cũ, cộng tiếp số đếm.
-    const keep = s.weddingAlbum && s.weddingAlbum.key === key ? s.weddingAlbum : {};
-    s.weddingAlbum = { key, title: t, date: d, active: true, startedAt: keep.startedAt || new Date().toISOString(), endedAt: '',
+    const key = albumKey(flow, t, d);
+    const s = albSettings();
+    // Cùng tên + cùng ngày (vd lỡ bấm End) → mở lại đúng thư mục cũ, cộng tiếp số đếm.
+    const old = s.flowAlbums[flow], keep = old && old.key === key ? old : {};
+    s.flowAlbums[flow] = { key, title: t, date: d, active: true, startedAt: keep.startedAt || new Date().toISOString(), endedAt: '',
       prints: keep.prints || 0, sheets: keep.sheets || 0, uploaded: keep.uploaded || 0 };
-    return { ok: true, album: wdPublic(saveSettings(s)) };
+    return { ok: true, album: albPublic(saveSettings(s), flow) };
   }
   if (action === 'end') {
-    const s = getSettings();
-    if (s.weddingAlbum && s.weddingAlbum.active) { s.weddingAlbum.active = false; s.weddingAlbum.endedAt = new Date().toISOString(); }
+    const s = albSettings(), a = s.flowAlbums[flow];
+    if (a && a.active) { a.active = false; a.endedAt = new Date().toISOString(); }
     const saved = saveSettings(s);
-    wdFlush();   // ảnh in trước khi End mà còn chờ mạng vẫn được đẩy nốt
-    return { ok: true, album: wdPublic(saved) };
+    albFlush();   // ảnh in trước khi End mà còn chờ mạng vẫn được đẩy nốt
+    return { ok: true, album: albPublic(saved, flow) };
   }
-  if ((getSettings().weddingPending || []).length) wdFlush();
-  return { ok: true, album: wdPublic(getSettings()) };
+  const s = albSettings();
+  if (s.albumPending.length) albFlush();
+  return { ok: true, album: albPublic(s, flow) };
 });
 
-// Gọi sau MỖI lần in thành công ở luồng Wedding. Album chưa bắt đầu / đã End → bỏ qua.
-// dataUrl = ảnh đã in (chỉ gửi 1 lần cho mỗi tấm; in lại cùng tấm → dataUrl trống, chỉ đếm).
-ipcMain.handle('booth:weddingPrint', async (_evt, { dataUrl, copies } = {}) => {
-  const cur = getSettings().weddingAlbum;
+// Gọi sau MỖI lần in thành công ở luồng khác Normal. Album của luồng chưa bắt đầu / đã End → bỏ qua.
+// dataUrl = ảnh đã in (chỉ gửi 1 lần cho mỗi tấm; in lại cùng tấm → dataUrl trống, chỉ đếm). PhotoID: chỉ đếm.
+ipcMain.handle('booth:flowPrint', async (_evt, { flow, dataUrl, copies } = {}) => {
+  const cfg = ALB_FLOWS[flow];
+  const cur = cfg && albSettings().flowAlbums[flow];
   if (!cur || !cur.active) return { ok: false, reason: 'inactive' };
   const n = Math.max(1, Math.min(20, Number(copies) || 1));
   let item = null;
-  if (dataUrl && /^data:image\/(png|jpeg)/.test(dataUrl)) {
-    const dir = path.join(WD_DIR(), cur.key);
+  if (cfg.upload && dataUrl && /^data:image\/(png|jpeg)/.test(dataUrl)) {
+    const dir = path.join(ALB_DIR(flow), cur.key);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     const ext = /^data:image\/jpeg/.test(dataUrl) ? 'jpg' : 'png';
     const file = `${cur.key}__${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
     fs.writeFileSync(path.join(dir, file), Buffer.from(dataUrl.replace(/^data:[^;]+;base64,/, ''), 'base64'));
-    item = { key: cur.key, title: cur.title, date: cur.date, file };
+    item = { flow, key: cur.key, title: cur.title, date: cur.date, file };
   }
-  const saved = wdWrite((s) => {
-    s.weddingAlbum.prints = (s.weddingAlbum.prints || 0) + 1;
-    s.weddingAlbum.sheets = (s.weddingAlbum.sheets || 0) + n;
-    if (item) s.weddingPending = (s.weddingPending || []).concat(item);
+  const saved = albWrite((s) => {
+    const a = s.flowAlbums[flow];
+    a.prints = (a.prints || 0) + 1;
+    a.sheets = (a.sheets || 0) + n;
+    if (item) s.albumPending = s.albumPending.concat(item);
   });
-  if (item) wdFlush();
-  return { ok: true, album: wdPublic(saved) };
+  if (item) albFlush();
+  return { ok: true, album: albPublic(saved, flow) };
 });
 
 /**
@@ -937,23 +971,23 @@ ipcMain.handle('booth:setEventMode', async (_evt, { enabled, activeEventId }) =>
 // Cài đặt trong app (đã qua PIN): Luồng chụp (spec mục 11) — luồng mặc định + bật/tắt từng luồng.
 // Luồng Event = hồ sơ sự kiện: bật/tắt + sự kiện đang chạy lưu ở eventMode (webadmin dùng chung).
 ipcMain.handle('booth:setFlows', async (_evt, { def, enabled, activeEventId, names, dates, photoid }) => {
-  const ids = ['normal', 'birthday', 'event', 'wedding', 'students', 'photoid'];
+  const ids = ['normal', 'birthday', 'event', 'wedding', 'wedding2', 'students', 'photoid'];
   const on = {};
   ids.forEach((id) => { on[id] = !!(enabled && enabled[id]); });
   const d = ids.includes(def) ? def : 'normal';
   on[d] = true;   // luồng mặc định luôn bật
   const s = getSettings();
-  s.flows = Object.assign({}, s.flows || {}, { default: d, enabled: { normal: on.normal, birthday: on.birthday, wedding: on.wedding, students: on.students, photoid: on.photoid } });
+  s.flows = Object.assign({}, s.flows || {}, { default: d, enabled: { normal: on.normal, birthday: on.birthday, wedding: on.wedding, wedding2: on.wedding2, students: on.students, photoid: on.photoid } });
   // Tên hiện ở màn chọn kiểu: Sinh nhật = tên bé · Đám cưới = tên cô dâu & chú rể
   if (names && typeof names === 'object') {
     const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 40);
-    s.flows.names = { birthday: clean(names.birthday), wedding: clean(names.wedding), students: clean(names.students) };
+    s.flows.names = { birthday: clean(names.birthday), wedding: clean(names.wedding), wedding2: clean(names.wedding2), students: clean(names.students) };
     delete s.flows.birthdayName;
   }
   // Ngày cưới hiện ở màn chờ Wedding ('YYYY-MM-DD' hoặc trống)
   if (dates && typeof dates === 'object') {
-    const d = String(dates.wedding || '').trim();
-    s.flows.dates = { wedding: /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '' };
+    const iso = (v) => { const d = String(v || '').trim(); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : ''; };
+    s.flows.dates = { wedding: iso(dates.wedding), wedding2: iso(dates.wedding2) };
   }
   // Luồng PhotoID (ảnh thẻ): kiểu chụp Nam / Nữ + nền Trắng / Xanh nào đang mở cho khách. Mỗi nhóm luôn còn ít nhất 1 lựa chọn.
   if (photoid && typeof photoid === 'object') {
@@ -974,7 +1008,7 @@ ipcMain.handle('booth:setFlows', async (_evt, { def, enabled, activeEventId, nam
 const COLOR_KEYS = ['exposure', 'brilliance', 'highlights', 'shadows', 'contrast', 'brightness', 'blackPoint', 'saturation', 'vibrance', 'warmth', 'tint', 'sharpness', 'definition', 'noise', 'vignette'];
 const COLOR_POSITIVE = ['sharpness', 'definition', 'noise'];   // thanh 0…100
 ipcMain.handle('booth:setColor', async (_evt, { flow, cfg }) => {
-  if (!['normal', 'birthday', 'event', 'wedding', 'students'].includes(flow)) return { ok: false, reason: 'luồng không hợp lệ' };
+  if (!['normal', 'birthday', 'event', 'wedding', 'wedding2', 'students'].includes(flow)) return { ok: false, reason: 'luồng không hợp lệ' };
   const clean = (o) => {
     const r = {};
     COLOR_KEYS.forEach((k) => {
@@ -989,7 +1023,10 @@ ipcMain.handle('booth:setColor', async (_evt, { flow, cfg }) => {
   Object.keys((cfg && cfg.filters) || {}).forEach((id) => { if (/^[a-z0-9-]{1,24}$/.test(id)) filters[id] = clean(cfg.filters[id]); });
   const sm = Math.max(0, Math.min(2, Math.round(Number(cfg && cfg.smoothDefault)) || 0));
   const s = getSettings();
-  s.color = Object.assign({}, s.color || {}, { [flow]: { base: clean(cfg && cfg.base), filters, smoothDefault: sm } });
+  const entry = { base: clean(cfg && cfg.base), filters, smoothDefault: sm };
+  const df = String((cfg && cfg.defaultFilter) || '');
+  if (/^[a-z0-9-]{1,24}$/.test(df)) entry.defaultFilter = df;   // bộ lọc khách thấy được chọn sẵn đầu lượt
+  s.color = Object.assign({}, s.color || {}, { [flow]: entry });
   const saved = saveSettings(s);
   return { ok: true, settings: settingsStore.publicView(saved) };
 });

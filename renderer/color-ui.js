@@ -20,7 +20,7 @@
   const cur = () => (CA.target === 'base' ? draft().base : draft().filters[CA.target]);
 
   function loadDrafts() {
-    COLOR_FLOWS.forEach((f) => { const c = colorCfg(f); CA.drafts[f] = { base: clone(c.base), filters: clone(c.filters), smoothDefault: c.smoothDefault }; });
+    COLOR_FLOWS.forEach((f) => { const c = colorCfg(f); CA.drafts[f] = { base: clone(c.base), filters: clone(c.filters), smoothDefault: c.smoothDefault, defaultFilter: c.defaultFilter }; });
     CA.dirty = {};
   }
   function shrink(src, max) {
@@ -112,6 +112,10 @@
       ? 'Màu chuẩn áp cho mọi ảnh của luồng này, trước bộ lọc khách chọn. Dùng để bù ánh đèn của địa điểm.'
       : 'Bộ lọc này cộng thêm lên Màu chuẩn khi khách chọn nó ở tab Bộ lọc.';
     $('#ca-smooth').innerHTML = ['Tắt', 'Nhẹ', 'Vừa'].map((n, i) => `<button type="button" data-smooth="${i}" class="${i === d.smoothDefault ? 'on' : ''}">${n}</button>`).join('');
+    // Bộ lọc chọn sẵn đầu lượt (Gốc + các bộ lọc khách thấy ở luồng này)
+    const dfs = [['original', 'Gốc']].concat(filterDefs(CA.flow).map((f) => [f.id, f.name]));
+    const dfOn = dfs.some((x) => x[0] === d.defaultFilter) ? d.defaultFilter : 'original';
+    $('#ca-deffilter').innerHTML = dfs.map(([id, n]) => `<button type="button" data-deffilter="${id}" class="${id === dfOn ? 'on' : ''}">${esc(n)}</button>`).join('');
     $('#ca-save .lbl').textContent = CA.saved && !CA.dirty[CA.flow] ? 'Đã lưu' : 'Lưu cho ' + flowName(CA.flow);
   }
   function renderSliders() {
@@ -145,6 +149,7 @@
   });
   $('#ca-targets').addEventListener('click', (e) => { const b = e.target.closest('[data-target]'); if (!b) return; CA.target = b.dataset.target; renderTargets(); renderSliders(); repaint(); });
   $('#ca-smooth').addEventListener('click', (e) => { const b = e.target.closest('[data-smooth]'); if (!b) return; draft().smoothDefault = +b.dataset.smooth; touch(); });
+  $('#ca-deffilter').addEventListener('click', (e) => { const b = e.target.closest('[data-deffilter]'); if (!b) return; draft().defaultFilter = b.dataset.deffilter; touch(); });
   $('#ca-sliders').addEventListener('input', (e) => { const k = e.target.dataset && e.target.dataset.key; if (k) setVal(k, +e.target.value); });
   $('#ca-sliders').addEventListener('dblclick', (e) => { const k = e.target.dataset && e.target.dataset.key; if (!k) return; e.target.value = 0; setVal(k, 0); });
   $('#ca-snap').addEventListener('click', snapSample);
@@ -160,7 +165,7 @@
     // chỉ lưu bộ lọc đã chỉnh khác giá trị gốc → bộ lọc chưa đụng tới vẫn theo config.js
     Object.keys(d.filters).forEach((id) => { if (!same(d.filters[id], preset(id))) filters[id] = compact(d.filters[id]); });
     try {
-      const r = await window.booth.setColor(CA.flow, { base: compact(d.base), filters, smoothDefault: d.smoothDefault });
+      const r = await window.booth.setColor(CA.flow, { base: compact(d.base), filters, smoothDefault: d.smoothDefault, defaultFilter: d.defaultFilter || 'original' });
       if (!r || !r.ok) throw new Error((r && r.reason) || 'không lưu được');
       state.settings = r.settings;
       CA.dirty[CA.flow] = false; CA.saved = true;
