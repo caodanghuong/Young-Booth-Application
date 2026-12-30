@@ -774,6 +774,18 @@ public static class YbCut {
     return i < 0 ? "" : (ctx.GetNamespaceOfPrefix(qname.Substring(0, i)) ?? "");
   }
   static string Local(string qname) { int i = qname.IndexOf(':'); return i < 0 ? qname : qname.Substring(i + 1); }
+  // khối riêng của driver DNP: OEM_DMEXTRAHEADER { dwSize=124, dwSignature='MSFT' } trong phần đuôi DEVMODE.
+  // Hộp thoại driver khi chọn "2inch cut = Enable" ghi DWORD +112 = 7 và DWORD +120 = 1.
+  static bool DnpCut(byte[] dm) {
+    if (dm == null || dm.Length < 72) return false;
+    int ds = BitConverter.ToUInt16(dm, 68), dx = BitConverter.ToUInt16(dm, 70), hit = -1;
+    for (int i = ds; i + 124 <= Math.Min(dm.Length, ds + dx); i += 4)
+      if (BitConverter.ToUInt32(dm, i) == 124 && dm[i + 4] == (byte)'T' && dm[i + 5] == (byte)'F' && dm[i + 6] == (byte)'S' && dm[i + 7] == (byte)'M') hit = i;
+    if (hit < 0) return false;
+    Array.Copy(BitConverter.GetBytes(7), 0, dm, hit + 112, 4);
+    Array.Copy(BitConverter.GetBytes(1), 0, dm, hit + 120, 4);
+    return true;
+  }
   static int Score(string featText, string optText, string optPat) {
     const RegexOptions I = RegexOptions.IgnoreCase;
     if (optPat != null && optPat.Length > 0) return Regex.IsMatch(optText, optPat, I) ? 9 : -1;
@@ -856,12 +868,15 @@ public static class YbCut {
       // đọc lại: driver có giữ lựa chọn không
       var back = new XmlDocument(); back.Load(conv.ConvertDevModeToPrintTicket(devOut).GetXmlStream());
       bool kept = back.OuterXml.Contains(":" + oLoc + "\"");
-      return bf.GetAttribute("name") + "=" + bo.GetAttribute("name") + (kept ? "" : " (driver khong giu)");
+      // DNP DS-RX1: bộ vẽ của DNP đọc "cắt 2 inch" từ khối riêng 'MSFT' trong DEVMODE (chỉ hộp thoại driver ghi vào),
+      // không đọc mục chuẩn của Windows → ghi y như hộp thoại (in thử 31/12/2026: có khối này thì máy mới cắt)
+      bool dnp = fLoc.ToUpperInvariant().Contains("CUTTERCONTROL") && oLoc.ToUpperInvariant().Contains("2INCH") && DnpCut(devOut);
+      return bf.GetAttribute("name") + "=" + bo.GetAttribute("name") + (kept ? "" : " (driver khong giu)") + (dnp ? "+dnp" : "");
     }
   }
 }
 `;
-const YB_CUT_VER = 1;   // đổi khi sửa YB_CUT_CS → biên dịch lại DLL
+const YB_CUT_VER = 2;   // đổi khi sửa YB_CUT_CS → biên dịch lại DLL
 // đoạn PowerShell nạp lớp YbCut (biên dịch 1 lần ra DLL trong thư mục tạm, lần sau nạp thẳng)
 const YB_CUT_LOAD_PS = `function Import-YbCut([string]$Src, [string]$Dll) {
   Add-Type -AssemblyName ReachFramework, System.Printing
