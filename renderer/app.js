@@ -3047,7 +3047,10 @@ async function doPrint(copiesWanted, opts = {}) {
         const shape = await window.booth.pageShape(printerName);
         const dpi = shape && shape.ok && shape.dpiX > 0 && shape.dpiY > 0 ? [shape.dpiX, shape.dpiY] : null;
         if (dpi) {
-          const pw = Math.round(shape.width * dpi[0] / 100), ph = Math.round(shape.height * dpi[1] / 100);
+          // dựng theo TỜ GIẤY THẬT (trang driver bỏ phần in tràn mép, làm tròn xuống bội 0.5 inch — DNP 6.15x4.13 → 6x4);
+          // bước in GDI đặt trọn ảnh vào tờ đó và lót phần tràn mép → hoạ tiết sát lề không bị mất (chủ app 31/12/2026)
+          const paperIn = (v) => { const n = Math.floor(v / 50) * 50; return n > 0 && n >= v * 0.9 ? n : v; };
+          const pw = Math.round(paperIn(shape.width) * dpi[0] / 100), ph = Math.round(paperIn(shape.height) * dpi[1] / 100);
           const native = await composeForPrinter(pw, ph, dpi[0]);
           if (native) dataUrl = native;
         }

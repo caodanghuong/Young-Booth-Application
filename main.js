@@ -917,12 +917,22 @@ try {
     param($s, $e)
     $pb = $e.PageBounds
     $e.Graphics.TranslateTransform(-$e.PageSettings.HardMarginX, -$e.PageSettings.HardMarginY)
-    $k = [Math]::Max($pb.Width / $img.Width, $pb.Height / $img.Height)
+    $e.Graphics.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+    # TỜ GIẤY THẬT = trang driver bỏ phần in tràn mép (DNP 6x4: trang 6.15x4.13 inch) → làm tròn xuống bội 0.5 inch.
+    # Trước đây ảnh phủ kín cả trang tràn mép → ~20 px sát mỗi mép thiết kế rơi ra ngoài tờ (chủ app 31/12/2026).
+    $nw = [Math]::Floor($pb.Width / 50) * 50; $nh = [Math]::Floor($pb.Height / 50) * 50
+    if ($nw -le 0 -or $nw -lt $pb.Width * 0.9) { $nw = $pb.Width }
+    if ($nh -le 0 -or $nh -lt $pb.Height * 0.9) { $nh = $pb.Height }
+    # 1) lót phần tràn mép bằng chính ảnh phủ kín trang (không lộ viền trắng nếu máy in lệch vài điểm)
+    $kb = [Math]::Max($pb.Width / $img.Width, $pb.Height / $img.Height)
+    $e.Graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $e.Graphics.DrawImage($img, [single](($pb.Width - $img.Width * $kb) / 2), [single](($pb.Height - $img.Height * $kb) / 2), [single]($img.Width * $kb), [single]($img.Height * $kb))
+    # 2) TRỌN ảnh nằm vừa tờ giấy thật, giữa trang — mọi hoạ tiết sát lề đều lên giấy
+    $k = [Math]::Min($nw / $img.Width, $nh / $img.Height)
     $w = $img.Width * $k; $h = $img.Height * $k
-    # tỉ lệ điểm ảnh ảnh → điểm ảnh máy in. App đã dựng đúng cỡ trang (≈1:1) → chép thẳng, KHÔNG nội suy (giữ nét)
+    # tỉ lệ điểm ảnh ảnh → điểm ảnh máy in. App đã dựng đúng cỡ tờ (≈1:1) → chép thẳng, KHÔNG nội suy (giữ nét)
     $st.dev = $k * $e.Graphics.DpiX / 100
     $e.Graphics.InterpolationMode = if ([Math]::Abs($st.dev - 1) -lt 0.004) { [Drawing.Drawing2D.InterpolationMode]::NearestNeighbor } else { [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic }
-    $e.Graphics.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
     $e.Graphics.DrawImage($img, [single](($pb.Width - $w) / 2), [single](($pb.Height - $h) / 2), [single]$w, [single]$h)
     $e.HasMorePages = $false
   })
