@@ -3071,6 +3071,7 @@ async function doPrint(copiesWanted, opts = {}) {
     pageIn,
     rotated,
     engine,
+    cut: useStripPrinter,   // dải / TrueLove (2 dải trên tờ): app tự bật "cắt 2 inch" của driver cho lệnh in này
   });
   if (res && res.success === false) {
     // Người dùng tự bấm Huỷ trong hộp thoại in → không phải lỗi.
@@ -3583,6 +3584,19 @@ function saveFrameGroupFields() {
   });
 })();
 $('#btn-settings-save').addEventListener('click', saveSettings);
+// Kiểm tra cắt 2 inch: hỏi driver của máy in dải (trống → máy in ảnh → máy in mặc định) xem app có bật được cắt không. Không in gì.
+$('#btn-cut-check').addEventListener('click', async () => {
+  const btn = $('#btn-cut-check'), note = $('#cut-check-note');
+  const name = $('#set-printer-strip').value || $('#set-printer').value || '';
+  btn.disabled = true; note.textContent = 'Đang đọc cài đặt của máy in…';
+  try {
+    const r = await window.booth.cutCheck(name);
+    if (r.ok) note.textContent = `✓ Máy in "${r.printer}": app bật được cắt 2 inch (${r.cut}). Tờ TrueLove sẽ được cắt thành 2 dải.`;
+    else if (r.error) note.textContent = `✗ Không đọc được máy in "${r.printer || '(mặc định)'}": ${r.error}. Chi tiết: ${r.file}`;
+    else note.textContent = `✗ Driver máy in "${r.printer}" không có mục cắt để app bật — TrueLove sẽ in nguyên tờ. Gửi file ${r.file} cho người hỗ trợ.`;
+  } catch (e) { note.textContent = '✗ Lỗi kiểm tra: ' + e.message; }
+  btn.disabled = false;
+});
 $('#btn-settings-close').addEventListener('click', () => $('#settings-modal').classList.remove('show'));
 
 // ---- Canon camera control panel (inside settings) ----

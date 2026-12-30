@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('booth', {
   print: (dataUrl, opts) => ipcRenderer.invoke('booth:print', { dataUrl, opts }),
   /** Trang mặc định của máy in đang dọc hay ngang → { ok, width, height, landscape }. */
   pageShape: (printerName) => ipcRenderer.invoke('booth:pageShape', { printerName }),
+  cutCheck: (printerName) => ipcRenderer.invoke('booth:cutCheck', { printerName }),   // Cài đặt → Kiểm tra cắt 2 inch
   /** List installed printers. */
   listPrinters: () => ipcRenderer.invoke('booth:listPrinters'),
   /** { lanUrl } of the sharing server. */

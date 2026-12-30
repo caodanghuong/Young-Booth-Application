@@ -720,14 +720,191 @@ ipcMain.handle('booth:pageShape', async (_evt, { printerName }) => {
 // In bằng Windows (System.Drawing / GDI) — dùng cho in thẳng tự động. Hỏi driver kích thước TỜ THẬT (đã theo chiều
 // của hàng in), xoay ảnh nếu khác chiều, vẽ PHỦ KÍN tờ (giữ tỉ lệ, cắt phần thừa rất nhỏ nếu tỉ lệ lệch).
 // Không qua Chromium: Chromium dựng trang cho máy DNP sai chiều → ảnh chỉ in được ~2/3 tờ (in thật 13/10/2026).
-const GDI_PRINT_PS = `param([string]$Printer, [string]$Image, [int]$Copies = 1, [string]$DocName = 'YoungBooth')
+// ---- Cắt 2 inch tự động (chủ app 31/12/2026: chụp TrueLove thì tờ in được cắt thành 2 dải 2×6) ----
+// Bật mục "cut" của driver máy in CHO RIÊNG lệnh in đó (PrintTicket → DEVMODE), không đổi mặc định của máy in →
+// các kiểu khác vẫn in nguyên tờ. Driver không có mục cắt → in bình thường, nhật ký in ghi "cat=khong co muc cat".
+const YB_CUT_CS = String.raw`using System;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Xml;
+using System.Printing;
+using System.Printing.Interop;
+using System.Runtime.InteropServices;
+
+// YoungBooth: bật "cắt 2 inch" của driver máy in CHO RIÊNG 1 lệnh in (không đổi cài đặt mặc định của máy in).
+// Đọc PrintCapabilities của driver → tìm mục có tên chứa "cut" → chọn lựa chọn kiểu 2inch / Enable / On
+// → ghi vào PrintTicket → đổi ra DEVMODE để System.Drawing in với DEVMODE đó.
+public static class YbCut {
+  const string PSF = "http://schemas.microsoft.com/windows/2003/08/printing/printschemaframework";
+  const string PSK = "http://schemas.microsoft.com/windows/2003/08/printing/printschemakeywords";
+  [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr h);
+  [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr h);
+  [DllImport("kernel32.dll")] static extern UIntPtr GlobalSize(IntPtr h);
+  [DllImport("kernel32.dll")] static extern IntPtr GlobalAlloc(uint flags, UIntPtr bytes);
+  [DllImport("kernel32.dll")] static extern IntPtr GlobalFree(IntPtr h);
+
+  public static byte[] Read(IntPtr h) {
+    int n = (int)GlobalSize(h).ToUInt64();
+    IntPtr p = GlobalLock(h);
+    try { byte[] b = new byte[n]; Marshal.Copy(p, b, 0, n); return b; } finally { GlobalUnlock(h); }
+  }
+  public static IntPtr Alloc(byte[] b) {
+    IntPtr h = GlobalAlloc(0x0042, (UIntPtr)(uint)b.Length);   // GHND
+    IntPtr p = GlobalLock(h);
+    try { Marshal.Copy(b, 0, p, b.Length); } finally { GlobalUnlock(h); }
+    return h;
+  }
+  public static void Free(IntPtr h) { if (h != IntPtr.Zero) GlobalFree(h); }
+
+  // hàng in theo tên (máy in mạng \\server\ten cũng được)
+  static PrintQueue Queue(string printer) {
+    if (printer.StartsWith(@"\\")) { int i = printer.IndexOf('\\', 2); return new PrintServer(printer.Substring(0, i)).GetPrintQueue(printer.Substring(i + 1)); }
+    return new LocalPrintServer().GetPrintQueue(printer);
+  }
+  static string Disp(XmlElement el, XmlNamespaceManager ns) {
+    foreach (XmlElement p in el.SelectNodes("psf:Property", ns)) {
+      string n = p.GetAttribute("name");
+      if (n.EndsWith(":DisplayName")) { XmlNode v = p.SelectSingleNode("psf:Value", ns); return v == null ? "" : v.InnerText; }
+    }
+    return "";
+  }
+  static string Uri(XmlElement ctx, string qname) {
+    int i = qname.IndexOf(':');
+    return i < 0 ? "" : (ctx.GetNamespaceOfPrefix(qname.Substring(0, i)) ?? "");
+  }
+  static string Local(string qname) { int i = qname.IndexOf(':'); return i < 0 ? qname : qname.Substring(i + 1); }
+  static int Score(string featText, string optText, string optPat) {
+    const RegexOptions I = RegexOptions.IgnoreCase;
+    if (optPat != null && optPat.Length > 0) return Regex.IsMatch(optText, optPat, I) ? 9 : -1;
+    if (Regex.IsMatch(optText, @"disable|\boff\b|none|\bno\b|kh[oô]ng|normal", I)) return -1;
+    int s = 0;
+    if (Regex.IsMatch(optText, @"2\s*-?\s*(inch|in\b|"")|2inch|50\s*mm|51\s*mm", I)) s = 4;
+    else if (Regex.IsMatch(optText, @"enable|\bon\b|\byes\b|\bcut", I)) s = 3;
+    if (s > 0 && Regex.IsMatch(featText, @"2\s*-?\s*(inch|in\b|"")|2inch", I)) s += 2;
+    return s;
+  }
+
+  // Liệt kê mọi mục cài đặt driver (để chẩn đoán): "ns:Feature [Tên hiển thị] = lựa chọn hiện tại · các lựa chọn: ..."
+  public static string List(string printer) {
+    var sb = new StringBuilder();
+    using (var conv = new PrintTicketConverter(printer, PrintTicketConverter.MaxPrintSchemaVersion)) {
+      var q = Queue(printer);
+      PrintTicket pt = q.UserPrintTicket ?? q.DefaultPrintTicket;
+      var cx = new XmlDocument(); cx.Load(q.GetPrintCapabilitiesAsXml(pt));
+      var tx = new XmlDocument(); tx.Load(pt.GetXmlStream());
+      var ns = new XmlNamespaceManager(cx.NameTable); ns.AddNamespace("psf", PSF);
+      var tns = new XmlNamespaceManager(tx.NameTable); tns.AddNamespace("psf", PSF);
+      foreach (XmlElement f in cx.SelectNodes("//psf:Feature", ns)) {
+        string fn = f.GetAttribute("name"), cur = "";
+        foreach (XmlElement tf in tx.SelectNodes("//psf:Feature", tns))
+          if (Local(tf.GetAttribute("name")) == Local(fn) && Uri(tf, tf.GetAttribute("name")) == Uri(f, fn)) {
+            var o = tf.SelectSingleNode("psf:Option", tns) as XmlElement; if (o != null) cur = o.GetAttribute("name");
+          }
+        sb.Append(fn).Append(" [").Append(Disp(f, ns)).Append("] = ").Append(cur).Append("  ·  ");
+        foreach (XmlElement o in f.SelectNodes("psf:Option", ns)) sb.Append(o.GetAttribute("name")).Append(" [").Append(Disp(o, ns)).Append("]; ");
+        sb.Append("\r\n");
+      }
+    }
+    return sb.ToString();
+  }
+
+  // Bật cắt trên DEVMODE devIn → devOut. Trả về mô tả ("ns:Cut=ns:Cut2inch") hoặc "" nếu driver không có mục cắt.
+  // featPat / optPat: biểu thức tìm mục / lựa chọn (mặc định: mục chứa "cut", lựa chọn kiểu 2inch / Enable / On).
+  public static string Apply(string printer, byte[] devIn, string featPat, string optPat, out byte[] devOut) {
+    devOut = null;
+    if (featPat == null || featPat.Length == 0) featPat = "cut";
+    using (var conv = new PrintTicketConverter(printer, PrintTicketConverter.MaxPrintSchemaVersion)) {
+      PrintTicket pt = conv.ConvertDevModeToPrintTicket(devIn);
+      var cx = new XmlDocument(); cx.Load(Queue(printer).GetPrintCapabilitiesAsXml(pt));
+      var ns = new XmlNamespaceManager(cx.NameTable); ns.AddNamespace("psf", PSF);
+      XmlElement bf = null, bo = null; int best = 0;
+      foreach (XmlElement f in cx.SelectNodes("//psf:Feature", ns)) {
+        string ft = f.GetAttribute("name") + " " + Disp(f, ns);
+        if (!Regex.IsMatch(ft, featPat, RegexOptions.IgnoreCase)) continue;
+        foreach (XmlElement o in f.SelectNodes("psf:Option", ns)) {
+          if (o.GetAttribute("name").Length == 0) continue;
+          int s = Score(ft, o.GetAttribute("name") + " " + Disp(o, ns), optPat);
+          if (s > best) { best = s; bf = f; bo = o; }
+        }
+      }
+      if (bf == null) return "";
+      string fUri = Uri(bf, bf.GetAttribute("name")), fLoc = Local(bf.GetAttribute("name"));
+      string oUri = Uri(bo, bo.GetAttribute("name")), oLoc = Local(bo.GetAttribute("name"));
+      var tx = new XmlDocument(); tx.Load(pt.GetXmlStream());
+      var tns = new XmlNamespaceManager(tx.NameTable); tns.AddNamespace("psf", PSF);
+      XmlElement root = tx.DocumentElement;
+      Func<string, string> pfx = (u) => {
+        string p = root.GetPrefixOfNamespace(u);
+        if (string.IsNullOrEmpty(p)) { p = "ybc" + Math.Abs(u.GetHashCode() % 1000); root.SetAttribute("xmlns:" + p, u); }
+        return p;
+      };
+      XmlElement tf = null;
+      foreach (XmlElement e in tx.SelectNodes("//psf:Feature", tns))
+        if (Local(e.GetAttribute("name")) == fLoc && Uri(e, e.GetAttribute("name")) == fUri) { tf = e; break; }
+      if (tf == null) {
+        tf = tx.CreateElement(root.GetPrefixOfNamespace(PSF), "Feature", PSF);
+        tf.SetAttribute("name", pfx(fUri) + ":" + fLoc);
+        root.AppendChild(tf);
+      }
+      foreach (XmlNode old in tf.SelectNodes("psf:Option", tns)) tf.RemoveChild(old);
+      XmlElement opt = tx.CreateElement(root.GetPrefixOfNamespace(PSF), "Option", PSF);
+      opt.SetAttribute("name", pfx(oUri) + ":" + oLoc);
+      tf.InsertBefore(opt, tf.FirstChild);
+      var ms = new MemoryStream(); tx.Save(ms); ms.Position = 0;
+      devOut = conv.ConvertPrintTicketToDevMode(new PrintTicket(ms), BaseDevModeType.UserDefault);
+      // đọc lại: driver có giữ lựa chọn không
+      var back = new XmlDocument(); back.Load(conv.ConvertDevModeToPrintTicket(devOut).GetXmlStream());
+      bool kept = back.OuterXml.Contains(":" + oLoc + "\"");
+      return bf.GetAttribute("name") + "=" + bo.GetAttribute("name") + (kept ? "" : " (driver khong giu)");
+    }
+  }
+}
+`;
+const YB_CUT_VER = 1;   // đổi khi sửa YB_CUT_CS → biên dịch lại DLL
+// đoạn PowerShell nạp lớp YbCut (biên dịch 1 lần ra DLL trong thư mục tạm, lần sau nạp thẳng)
+const YB_CUT_LOAD_PS = `function Import-YbCut([string]$Src, [string]$Dll) {
+  Add-Type -AssemblyName ReachFramework, System.Printing
+  if (-not ('YbCut' -as [type])) {
+    if (-not (Test-Path $Dll)) {
+      $refs = @([System.Printing.PrintQueue].Assembly.Location, [System.Printing.Interop.PrintTicketConverter].Assembly.Location, [System.Xml.XmlDocument].Assembly.Location)
+      Add-Type -Path $Src -ReferencedAssemblies $refs -OutputAssembly $Dll -OutputType Library
+    }
+    Add-Type -Path $Dll
+  }
+}
+`;
+function ybCutFiles() {
+  const tmp = app.getPath('temp');
+  const src = path.join(tmp, `yb-cut-${YB_CUT_VER}.cs`), dll = path.join(tmp, `yb-cut-${YB_CUT_VER}.dll`);
+  if (!fs.existsSync(src)) fs.writeFileSync(src, YB_CUT_CS, 'utf8');
+  return { src, dll };
+}
+const GDI_PRINT_PS = `param([string]$Printer, [string]$Image, [int]$Copies = 1, [string]$DocName = 'YoungBooth', [switch]$Cut, [string]$CutSrc = '', [string]$CutDll = '')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
+${YB_CUT_LOAD_PS}
 $img = [Drawing.Image]::FromFile($Image)
 try {
   $doc = New-Object Drawing.Printing.PrintDocument
   if ($Printer) { $doc.PrinterSettings.PrinterName = $Printer }
   if (-not $doc.PrinterSettings.IsValid) { Write-Output "ERR khong thay may in '$Printer'"; exit 3 }
+  $cutInfo = 'khong'
+  if ($Cut) {
+    # bật cắt 2 inch cho RIÊNG lệnh in này (lỗi → vẫn in, không cắt)
+    try {
+      Import-YbCut $CutSrc $CutDll
+      $h = $doc.PrinterSettings.GetHdevmode(); $din = [YbCut]::Read($h); [YbCut]::Free($h)
+      $dout = $null
+      $r = [YbCut]::Apply($doc.PrinterSettings.PrinterName, $din, '', '', [ref]$dout)
+      if ($dout) {
+        $h2 = [YbCut]::Alloc($dout)
+        $doc.PrinterSettings.SetHdevmode($h2); $doc.DefaultPageSettings.SetHdevmode($h2)
+        [YbCut]::Free($h2)
+        $cutInfo = $r
+      } else { $cutInfo = 'khong-co-muc-cat' }
+    } catch { $cutInfo = 'loi-' + ($_.Exception.Message -replace '[ \t\r\n]+', '-') }
+  }
   $doc.PrintController = New-Object Drawing.Printing.StandardPrintController
   $doc.DocumentName = $DocName
   $doc.PrinterSettings.Copies = [int16][Math]::Max(1, $Copies)
@@ -750,7 +927,7 @@ try {
     $e.HasMorePages = $false
   })
   $doc.Print()
-  Write-Output ("OK {0} {1}x{2} xoay={3} kho={4} anh={5}x{6} tyle={7:0.0000}" -f $doc.PrinterSettings.PrinterName, $pb0.Width, $pb0.Height, $rot, $doc.DefaultPageSettings.PaperSize.PaperName, $img.Width, $img.Height, $st.dev)
+  Write-Output ("OK {0} {1}x{2} xoay={3} kho={4} anh={5}x{6} tyle={7:0.0000} cat={8}" -f $doc.PrinterSettings.PrinterName, $pb0.Width, $pb0.Height, $rot, $doc.DefaultPageSettings.PaperSize.PaperName, $img.Width, $img.Height, $st.dev, $cutInfo)
 } finally { $img.Dispose() }
 `;
 function printViaGdi(dataUrl, opts) {
@@ -761,9 +938,11 @@ function printViaGdi(dataUrl, opts) {
   const png = path.join(tmp, `yb-print-${id}.png`);
   fs.writeFileSync(ps1, '﻿' + GDI_PRINT_PS, 'utf8');
   fs.writeFileSync(png, Buffer.from(String(dataUrl).replace(/^data:[^;]+;base64,/, ''), 'base64'));
+  const cutArgs = [];
+  if (opts.cut) { try { const c = ybCutFiles(); cutArgs.push('-Cut', '-CutSrc', c.src, '-CutDll', c.dll); } catch (_e) {} }
   return new Promise((resolve) => {
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1,
-      '-Printer', opts.printerName || '', '-Image', png, '-Copies', String(Math.max(1, parseInt(opts.copies, 10) || 1)), '-DocName', 'YoungBooth'],
+      '-Printer', opts.printerName || '', '-Image', png, '-Copies', String(Math.max(1, parseInt(opts.copies, 10) || 1)), '-DocName', 'YoungBooth', ...cutArgs],
     { timeout: 90000, windowsHide: true }, (err, stdout, stderr) => {
       try { fs.unlinkSync(png); } catch (_e) {}
       const out = String(stdout || '').trim();
@@ -778,6 +957,42 @@ function printViaGdi(dataUrl, opts) {
     });
   });
 }
+
+// Cài đặt → "Kiểm tra cắt 2 inch": đọc các mục cài đặt của driver máy in, cho biết app có bật được cắt không
+// (không in gì). Kết quả đầy đủ ghi vào userData/cut-check.txt để gửi cho người hỗ trợ.
+ipcMain.handle('booth:cutCheck', async (_evt, { printerName }) => {
+  const { execFile } = require('child_process');
+  let name = printerName || '';
+  if (!name) { try { const def = (await mainWindow.webContents.getPrintersAsync()).find((p) => p.isDefault); if (def) name = def.name; } catch (_e) {} }
+  const c = ybCutFiles();
+  const ps1 = path.join(app.getPath('temp'), 'yb-cut-check.ps1');
+  fs.writeFileSync(ps1, '\ufeff' + `param([string]$Printer, [string]$CutSrc, [string]$CutDll)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Drawing
+${YB_CUT_LOAD_PS}
+try {
+  Import-YbCut $CutSrc $CutDll
+  $s = New-Object Drawing.Printing.PrinterSettings; $s.PrinterName = $Printer
+  if (-not $s.IsValid) { Write-Output "ERR khong thay may in '$Printer'"; exit 3 }
+  $h = $s.GetHdevmode(); $din = [YbCut]::Read($h); [YbCut]::Free($h)
+  $dout = $null
+  Write-Output ("CUT " + [YbCut]::Apply($Printer, $din, '', '', [ref]$dout))
+  Write-Output ([YbCut]::List($Printer))
+} catch { Write-Output ("ERR " + $_.Exception.Message) }
+`, 'utf8');
+  return new Promise((resolve) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1, '-Printer', name, '-CutSrc', c.src, '-CutDll', c.dll],
+      { timeout: 90000, windowsHide: true, encoding: 'utf8' }, (err, stdout, stderr) => {
+        const out = String(stdout || '').trim();
+        const errLine = (out.match(/^ERR .*/m) || [])[0] || (err ? String(stderr || err.message).split('\n')[0] : '');
+        const cut = ((out.match(/^CUT (.*)$/m) || [])[1] || '').trim();
+        const file = path.join(app.getPath('userData'), 'cut-check.txt');
+        try { fs.writeFileSync(file, `${new Date().toISOString()}\r\nMay in: ${name}\r\n${out}\r\n${stderr || ''}`, 'utf8'); } catch (_e) {}
+        resolve({ ok: !errLine && !!cut, printer: name, cut, error: errLine.replace(/^ERR /, ''), file });
+      });
+  });
+});
 
 ipcMain.handle('booth:print', async (_evt, { dataUrl, opts }) => {
   opts = opts || {};
