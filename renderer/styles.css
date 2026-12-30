@@ -302,7 +302,7 @@ body.flow-photoid .select-grid { grid-template-columns: repeat(3, minmax(0, calc
 .live-tint { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
 .shot-count { font-size: calc(var(--u) * 2.03); font-weight: 800; padding-top: calc(var(--u) * .3); font-variant-numeric: tabular-nums; }
 .shot-progress { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(var(--u) * .78); }
-.shot-slot { aspect-ratio: 3 / 2; border-radius: calc(var(--u) * .62); display: grid; place-items: center; font-size: calc(var(--u) * .94); font-weight: 700;
+.shot-slot { aspect-ratio: var(--guide-ar, 1.5); border-radius: calc(var(--u) * .62); display: grid; place-items: center; font-size: calc(var(--u) * .94); font-weight: 700;
   border: 2px dashed #CFC6DC; color: var(--muted); background-size: cover; background-position: center; font-variant-numeric: tabular-nums; }
 .shot-slot.done { border: 2px solid #fff; color: transparent; box-shadow: 0 calc(var(--u) * .2) calc(var(--u) * .6) rgba(59, 45, 79, .15); }
 .shot-slot.next { border: 2px solid var(--lav); color: var(--lav-deep); background-color: rgba(165, 139, 218, .14); }
@@ -316,7 +316,7 @@ body.flow-photoid .select-grid { grid-template-columns: repeat(3, minmax(0, calc
 .sel { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--u) * 26.56); gap: calc(var(--u) * 1.88); }
 .sel-main { display: flex; flex-direction: column; gap: calc(var(--u) * 1.25); min-height: 0; }
 .select-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(var(--u) * 1.25); align-content: start; overflow-y: auto; min-height: 0; padding: calc(var(--u) * .5); }
-.sel-cell { position: relative; aspect-ratio: 3 / 2; }
+.sel-cell { position: relative; aspect-ratio: var(--guide-ar, 1.5); }
 .sel-pick { position: absolute; inset: 0; padding: calc(var(--u) * .47); border-radius: calc(var(--u) * .78); background: #fff; border: 3px solid transparent; cursor: pointer;
   box-shadow: var(--shadow); }
 .sel-pick img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: calc(var(--u) * .31); }

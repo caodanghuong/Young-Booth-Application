@@ -739,7 +739,14 @@ async function openCaptureScreen() {
 // Tỉ lệ chung R (3:2) của vùng in trong khung camera và mọi ô ảnh — đổi 1 số ở PRINT_STD.ratio.
 const PRINT_RATIO = (CFG.printStd && CFG.printStd.ratio) || 1.5;
 // Tỉ lệ viền nét đứt của lượt đang chụp: kiểu chụp có thể khai guideRatio riêng (ảnh thẻ 4 × 6 cm = 2:3 dọc).
-const guideRatio = () => (state.mode && state.mode.guideRatio) || PRINT_RATIO;
+// Khung của luồng cũng có thể khai guideRatio = tỉ lệ ô ảnh (vd Wedding 2 · Lover ô gần vuông như mẫu, chủ app 31/12/2026)
+// → viền nét đứt theo KHUNG MẶC ĐỊNH của kiểu đó, ảnh in vẫn trọn vùng trong viền.
+function frameGuideRatio(m) {
+  if (!state.flow || !m || m.kind !== 'photo') return 0;
+  const f = defaultFrame(m);
+  return (f && Number(f.guideRatio)) || 0;
+}
+const guideRatio = () => (state.mode && (state.mode.guideRatio || frameGuideRatio(state.mode))) || PRINT_RATIO;
 // Chữ nhắc trên khung camera theo kiểu chụp.
 const camHint = () => (state.mode && state.mode.idPhoto ? 'Nhìn thẳng · đặt khuôn mặt vào khung oval' : 'Đứng trong khung sáng để vào ảnh in');
 const uPx = () => Math.min(window.innerWidth / 100, window.innerHeight * 1.6 / 100);
@@ -758,6 +765,7 @@ function layoutCam() {
   if (!host || !host.clientWidth || !host.clientHeight) return;
   const W = host.clientWidth, H = host.clientHeight, i = 0.78 * uPx();
   const R = guideRatio();
+  document.documentElement.style.setProperty('--guide-ar', String(R));   // ô tiến trình chụp / ô chọn ảnh cùng hình viền
   let fw = W, fh = (W - 2 * i) / R + 2 * i;
   if (fh > H) { fh = H; fw = (H - 2 * i) * R + 2 * i; }
   videoWrap.style.width = Math.floor(fw) + 'px';
@@ -1412,7 +1420,11 @@ function isFrameHidden(f) {
 function modeFrames(m, includeHidden) {
   if (state.flow && m) {   // chỉ khung CÙNG SỐ ẢNH với lượt chụp (ảnh đã chụp xong trước khi chọn khung)
     const n = m.select || m.captureCount || 1, all = eventFramesFor(state.flow, m);
-    const same = all.filter((f) => framePhotos(CFG.modes.find((x) => x.id === m.id) || m, f) === n);
+    let same = all.filter((f) => framePhotos(CFG.modes.find((x) => x.id === m.id) || m, f) === n);
+    // chỉ khung CÙNG HÌNH ô ảnh với viền nét đứt lúc chụp (ảnh chụp ô gần vuông không đặt vào khung 3:2 → khỏi bị cắt)
+    const R = m.guideRatio || frameGuideRatio(m) || PRINT_RATIO;
+    const fit = same.filter((f) => Math.abs((Number(f.guideRatio) || PRINT_RATIO) / R - 1) < 0.02);
+    if (fit.length) same = fit;
     return same.length ? same : all;
   }
   const list = ownAndMergedFrames(m);
